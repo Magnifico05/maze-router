@@ -8,6 +8,9 @@ HORIZONTAL = {1: True, 2: False, 3: True}
 # How many times route_all may rip up and retry before giving up.
 MAX_TRIES = 200
 
+
+import heapq
+
 def parse(path):
     """Read an input file.
 
@@ -51,17 +54,13 @@ def parse(path):
 
 def moves(p, W, H, via_cost):
     """All neighbours of point p that the grid geometry allows, with their cost.
-
-    The ORDER matters: the handout's trace-back rule says to try
-    N (y+1), E (x+1), S (y-1), W (x-1), Up (layer+1), Down (layer-1).
-    This function does not know about blocks or other nets; that is allowed()'s job.
+       The order matters and follows the handout 
     """
     x, y, l = p
     out = []
-    # Wire steps, in N, E, S, W order.  (dx, dy) is the direction.
+    # Wire steps in N, E, S, W order;  (dx, dy) is the direction
     for dx, dy in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-        # (dx != 0) is True for an east/west step.  Keep it only if this layer
-        # is horizontal; keep north/south steps only if it is vertical (DR2).
+        # (dx != 0) is True for an east/west step.  Keep it only if this layer is horizontal; keep north/south steps only if it is vertical (DR2).
         same_direction_as_layer = (dx != 0) == HORIZONTAL[l]
         inside_grid = 0 <= x + dx < W and 0 <= y + dy < H
         if same_direction_as_layer and inside_grid:
@@ -87,3 +86,53 @@ def allowed(p, q, blocked, bad_vias):
         cut = min(p[2], q[2])
         return (p[0], p[1], cut) not in bad_vias
     return True
+
+
+def route_branch(tree, target, blocked, bad_vias, W, H, via_cost):
+    """Find the cheapest branch from the net's existing tree to target.
+
+    tree      set of points already in this net's tree (at first: just the first pin)
+    target    the pin we want to connect now
+
+    Step 1 (labelling, the "wave"): Dijkstra starting from ALL tree points at once,
+      each with label 0.  label[q] ends up as the minimum cost from the tree to q.
+    Step 2 (trace-back): start at target and keep stepping to the first neighbour
+      (in N, E, S, W, Up, Down order) whose label + move cost equals our label.
+      That neighbour is one step closer to the tree on a cheapest path.  Stop at
+      a point with label 0, i.e. a tree point.
+
+    Returns the branch as a list of points from its tree point to target
+    (both included), or None if target cannot be reached.
+    """
+    #Step 1: labelling (Dijkstra)
+    label = {p: 0 for p in tree}                        # point -> best known cost from the tree
+    heap = [(0, p) for p in tree]                       # (cost, point); smallest cost pops first
+    heapq.heapify(heap)                                 # turn the list into a heap
+    while heap:
+        d, p = heapq.heappop(heap)                      # the cheapest point not yet expanded
+        if d > label[p]:
+            # We already found a cheaper way to p after this entry was pushed; this entry is stale, skip it.
+            continue
+        for q, c in moves(p, W, H, via_cost):
+            new_cost = d + c
+            # Improve q if the step is legal and cheaper than what we knew.
+            # label.get(q, inf): an unreached point counts as infinitely far.
+            if allowed(p, q, blocked, bad_vias) and new_cost < label.get(q, float("inf")):
+                label[q] = new_cost
+                heapq.heappush(heap, (new_cost, q))
+
+    if target not in label:
+        return None                                     # target is walled off
+
+    # Step 2: trace-back from target to the tree
+    path = [target]
+    p = target
+    while label[p] != 0:                                # label 0 means p is on the tree
+        for q, c in moves(p, W, H, via_cost):
+            # q must have been reached, the step must be legal, and q must lie on a cheapest path: label[q] + cost of the step == label[p].
+            if q in label and allowed(p, q, blocked, bad_vias) and label[q] + c == label[p]:
+                p = q
+                break                                   # take the FIRST such neighbour only
+        path.append(p)
+    # We walked from target back to the tree; the output goes tree -> target.
+    return path[::-1]
