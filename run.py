@@ -10,6 +10,7 @@ MAX_TRIES = 200
 
 
 import heapq
+import sys     # sys.argv = the command-line words, sys.exit = stop with a message
 
 def parse(path):
     """Read an input file.
@@ -52,40 +53,32 @@ def parse(path):
     return W, H, via_cost, blocks, nets
 
 
-def moves(p, W, H, via_cost):
-    """All neighbours of point p that the grid geometry allows, with their cost.
-       The order matters and follows the handout 
-    """
-    x, y, l = p
-    out = []
-    # Wire steps in N, E, S, W order;  (dx, dy) is the direction
-    for dx, dy in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-        # (dx != 0) is True for an east/west step.  Keep it only if this layer is horizontal; keep north/south steps only if it is vertical (DR2).
-        same_direction_as_layer = (dx != 0) == HORIZONTAL[l]
-        inside_grid = 0 <= x + dx < W and 0 <= y + dy < H
-        if same_direction_as_layer and inside_grid:
-            out.append(((x + dx, y + dy, l), 1))        # a wire step costs 1
-    # Vias, Up then Down: same (x, y), one layer up or down.
-    for dl in (1, -1):
-        if 1 <= l + dl <= 3:
-            out.append(((x, y, l + dl), via_cost))
-    return out
-
-
-def allowed(p, q, blocked, bad_vias):
-    """May the current net step from p to its neighbour q?
+def legal_moves(p, blocked, bad_vias, W, H, via_cost):
+    """Every step the current net may take from point p, as (neighbour, cost).
+       The order matters and follows the handout: N, E, S, W, Up, Down.
 
     blocked   points this net may not enter (blocks, other nets, other nets' pins,
               and this net's own pins that are not connected yet)
     bad_vias  via spots forbidden by DR3, as (x, y, cut).  A "cut" is named by
               its lower layer: cut 1 joins M1-M2, cut 2 joins M2-M3.
     """
-    if q in blocked:
-        return False
-    if p[2] != q[2]:                                    # layers differ -> this step is a via
-        cut = min(p[2], q[2])
-        return (p[0], p[1], cut) not in bad_vias
-    return True
+    x, y, l = p
+    out = []
+    # Wire steps in N, E, S, W order;  (dx, dy) is the direction
+    for dx, dy in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+        q = (x + dx, y + dy, l)
+        # (dx != 0) is True for an east/west step.  Keep it only if this layer is horizontal; keep north/south steps only if it is vertical (DR2).
+        same_direction_as_layer = (dx != 0) == HORIZONTAL[l]
+        inside_grid = 0 <= x + dx < W and 0 <= y + dy < H
+        if same_direction_as_layer and inside_grid and q not in blocked:
+            out.append((q, 1))                          # a wire step costs 1
+    # Vias, Up then Down: same (x, y), one layer up or down.
+    for dl in (1, -1):
+        q = (x, y, l + dl)
+        cut = min(l, l + dl)                            # the lower of the two layers
+        if 1 <= l + dl <= 3 and q not in blocked and (x, y, cut) not in bad_vias:
+            out.append((q, via_cost))
+    return out
 
 
 def route_branch(tree, target, blocked, bad_vias, W, H, via_cost):
@@ -113,11 +106,11 @@ def route_branch(tree, target, blocked, bad_vias, W, H, via_cost):
         if d > label[p]:
             # We already found a cheaper way to p after this entry was pushed; this entry is stale, skip it.
             continue
-        for q, c in moves(p, W, H, via_cost):
+        for q, c in legal_moves(p, blocked, bad_vias, W, H, via_cost):
             new_cost = d + c
-            # Improve q if the step is legal and cheaper than what we knew.
+            # Improve q if this is cheaper than what we knew.
             # label.get(q, inf): an unreached point counts as infinitely far.
-            if allowed(p, q, blocked, bad_vias) and new_cost < label.get(q, float("inf")):
+            if new_cost < label.get(q, float("inf")):
                 label[q] = new_cost
                 heapq.heappush(heap, (new_cost, q))
 
@@ -128,11 +121,76 @@ def route_branch(tree, target, blocked, bad_vias, W, H, via_cost):
     path = [target]
     p = target
     while label[p] != 0:                                # label 0 means p is on the tree
-        for q, c in moves(p, W, H, via_cost):
-            # q must have been reached, the step must be legal, and q must lie on a cheapest path: label[q] + cost of the step == label[p].
-            if q in label and allowed(p, q, blocked, bad_vias) and label[q] + c == label[p]:
+        for q, c in legal_moves(p, blocked, bad_vias, W, H, via_cost):
+            # q must have been reached, and q must lie on a cheapest path: label[q] + cost of the step == label[p].
+            if q in label and label[q] + c == label[p]:
                 p = q
                 break                                   # take the FIRST such neighbour only
         path.append(p)
     # We walked from target back to the tree; the output goes tree -> target.
     return path[::-1]
+
+
+def route_net(pins, blocked, bad_vias, W, H, via_cost):
+    """Route one net as a tree: one branch per pin after the first, in pin order.
+
+    pins      the net's pins in file order, e.g. [(1,1,1), (8,1,1), (4,6,1), (8,6,1)]
+    Returns the list of branches (each a list of points), or None if a pin can't be reached.
+    """
+    tree = {pins[0]}                                    # the tree starts as the first pin
+    branches = []
+    for i in range(1, len(pins)):                       # pins[1], pins[2], ... join one by one
+        # A branch may not pass through this net's own pins that join later.
+        later_pins = set(pins[i + 1:])
+        b = route_branch(tree, pins[i], blocked | later_pins, bad_vias, W, H, via_cost)
+        if b is None:
+            return None
+        branches.append(b)
+        tree.update(b)          # every point of the new branch joins the tree (label 0 next time)
+    return branches
+
+
+def print_routes(nets, routes):
+    """Print every net in FILE order, in the handout's format:
+
+        NET name
+        BRANCH
+        x y l          (one line per point, tree point first, new pin last)
+        ...
+        END
+        WL n VIAS v    (n = wire steps, v = vias, over all branches)
+
+    routes    dict: net name -> list of branches
+    """
+    for name, _ in nets:                                # _ = the pins, not needed here
+        print("NET", name)
+        wl = nvias = 0
+        for b in routes[name]:
+            print("BRANCH")
+            for x, y, l in b:
+                print(x, y, l)
+            # zip(b, b[1:]) pairs each point with the next one: each pair is one step.
+            # A layer change is a via, anything else is a wire step.
+            for p, q in zip(b, b[1:]):
+                if p[2] != q[2]:
+                    nvias += 1
+                else:
+                    wl += 1
+        print("END")
+        print("WL", wl, "VIAS", nvias)
+
+
+def main():
+
+    if len(sys.argv) == 3 and sys.argv[1] == "route":
+        W, H, via_cost, blocks, nets = parse(sys.argv[2])
+        routes = {}
+        for name, pins in nets:
+            routes[name] = route_net(pins, blocks, set(), W, H, via_cost)
+        print_routes(nets, routes)
+    else:
+        sys.exit("usage: python3 run.py route FILE")
+
+
+if __name__ == "__main__":
+    main()
