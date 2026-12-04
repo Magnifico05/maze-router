@@ -1,0 +1,8 @@
+.grid 12 9
+.via_cost 2
+.block 1 5 2 6 6
+.net N1 6 0 4 8 7 6 4 7
+.net N2 9 3 8 2 4 2
+.net N3 9 4 4 1
+.net N4 10 5 7 8
+.net N5 8 7 4 0

@@ -13,3 +13,10 @@ to fix a bug where routes saved by PowerShell (UTF-16) could not be drawn, and t
 `test_all.py`, which routes and draws every public case into `results/`.
 I reviewed and tested the output with the grader (50/50).
 
+
+## Experiments (2026-12-05)
+Claude Opus 5.5 was used on 12/5/2026: asked to write the experiments folder:
+A* search and PathFinder (negotiated congestion) as alternatives to my Lee router,
+a generator for hidden-style and scaling test cases, a script for the four bus.txt
+report items, and a script comparing the three methods on the same inputs.
+I chose the alternatives, reviewed the code and checked every result with the course grader.
