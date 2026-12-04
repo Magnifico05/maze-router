@@ -230,20 +230,174 @@ def print_routes(nets, routes):
     """
     for name, _ in nets:                                # _ = the pins, not needed here
         print("NET", name)
-        wl = nvias = 0
         for b in routes[name]:
             print("BRANCH")
             for x, y, l in b:
                 print(x, y, l)
-            # zip(b, b[1:]) pairs each point with the next one: each pair is one step.
-            # A layer change is a via, anything else is a wire step.
+        print("END")
+        wl, nvias = count_wl_vias(routes[name])
+        print("WL", wl, "VIAS", nvias)
+
+
+def count_wl_vias(branches):
+    """Return (wire steps, vias) over all branches of one net."""
+    wl = nvias = 0
+    for b in branches:
+        # zip(b, b[1:]) pairs each point with the next one: each pair is one step.
+        # A layer change is a via, anything else is a wire step.
+        for p, q in zip(b, b[1:]):
+            if p[2] != q[2]:
+                nvias += 1
+            else:
+                wl += 1
+    return wl, nvias
+
+
+def parse_routes(path):
+    """Read a routes file (the output of 'route') back into dict: net name -> list of branches."""
+    routes = {}
+    data = open(path, "rb").read()
+    # Windows PowerShell's '>' saves files as UTF-16 (they start with the bytes FF FE),
+    # so decode those as UTF-16 and everything else as normal text.
+    text = data.decode("utf-16") if data[:2] in (b"\xff\xfe", b"\xfe\xff") else data.decode("utf-8-sig")
+    for line in text.splitlines():
+        t = line.split()
+        if not t:
+            continue
+        if t[0] == "NET":
+            name = t[1]
+            routes[name] = []
+        elif t[0] == "BRANCH":
+            routes[name].append([])                     # start a new, empty branch
+        elif len(t) == 3:                               # "x y l": a point of the current branch
+            routes[name][-1].append(tuple(map(int, t)))
+        # END and WL lines carry nothing we need
+    return routes
+
+
+# ---------------------------------------------------------------------------
+# Drawing (python3 run.py draw FILE ROUTES): prints an SVG picture to stdout.
+# ---------------------------------------------------------------------------
+
+# Strong, easy-to-tell-apart net colours; nets past the end reuse them from the start.
+COLOURS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#00a6a6", "#f032e6",
+           "#9a6324", "#808000", "#000075", "#ff6f91", "#2f4f4f", "#bfa100", "#7a0019"]
+CELL = 28        # size of one grid square, in pixels
+GAP = 50         # space between panels (room for the coordinate numbers)
+TOP = 70         # space above the panels (picture title + panel titles)
+
+
+def svg_line(x1, y1, x2, y2, colour, width):
+    return (f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{colour}" '
+            f'stroke-width="{width}" stroke-linecap="round"/>')
+
+
+def svg_rect(x, y, w, h, fill, stroke="none", width=0, extra=""):
+    return (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}" '
+            f'stroke="{stroke}" stroke-width="{width}" {extra}/>')
+
+
+def svg_circle(cx, cy, r, fill, stroke="black", width=2, extra=""):
+    return f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{fill}" stroke="{stroke}" stroke-width="{width}" {extra}/>'
+
+
+def svg_text(x, y, words, size=12, anchor="start", weight="normal", colour="#222"):
+    # The white outline behind the letters keeps labels readable on top of wires.
+    return (f'<text x="{x}" y="{y}" font-size="{size}" text-anchor="{anchor}" font-weight="{weight}" '
+            f'fill="{colour}" stroke="white" stroke-width="3" paint-order="stroke">{words}</text>')
+
+
+def draw(in_path, routes_path):
+    """One panel per layer (M1, M2, M3, left to right) and a legend below them."""
+    W, H, via_cost, blocks, nets = parse(in_path)
+    routes = parse_routes(routes_path)
+    colour = {name: COLOURS[i % len(COLOURS)] for i, (name, _) in enumerate(nets)}
+    panel_w, panel_h = W * CELL, H * CELL
+
+    # Top-left corner of grid point (x, y) in the panel of layer l.
+    # SVG's y grows downwards but ours grows north, so y is flipped.
+    def left(l):
+        return GAP + (l - 1) * (panel_w + GAP)
+
+    def px(x, l):
+        return left(l) + x * CELL + CELL // 2           # centre of the square, in pixels
+
+    def py(y):
+        return TOP + (H - 1 - y) * CELL + CELL // 2
+
+    out = []
+
+    # 1. Panels: frame, grid, coordinate numbers, blocks.
+    for l in (1, 2, 3):
+        direction = "horizontal, east-west" if HORIZONTAL[l] else "vertical, north-south"
+        out.append(svg_text(left(l), TOP - 12, f"M{l}  ({direction})", 15, weight="bold"))
+        out.append(svg_rect(left(l), TOP, panel_w, panel_h, "#fafafa", "#888", 1))
+        for x in range(W):
+            out.append(svg_line(px(x, l), TOP, px(x, l), TOP + panel_h, "#e4e4e4", 1))
+            out.append(svg_text(px(x, l), TOP + panel_h + 14, x, 9, "middle", colour="#888"))
+        for y in range(H):
+            out.append(svg_line(left(l), py(y), left(l) + panel_w, py(y), "#e4e4e4", 1))
+            out.append(svg_text(left(l) - 5, py(y) + 3, y, 9, "end", colour="#888"))
+        for bx, by, bl in blocks:
+            if bl == l:
+                out.append(svg_rect(px(bx, l) - CELL // 2, py(by) - CELL // 2, CELL, CELL,
+                                    "#9e9e9e", extra='fill-opacity="0.85"'))
+
+    # 2. Wires (thick lines on their layer).  Drawn before vias and pins so those sit on top.
+    for name, _ in nets:
+        for b in routes.get(name, []):
+            for p, q in zip(b, b[1:]):
+                if p[2] == q[2]:
+                    l = p[2]
+                    out.append(svg_line(px(p[0], l), py(p[1]), px(q[0], l), py(q[1]), colour[name], 6))
+
+    # 3. Vias: a black-ringed square on BOTH layers it joins.
+    for name, _ in nets:
+        for b in routes.get(name, []):
             for p, q in zip(b, b[1:]):
                 if p[2] != q[2]:
-                    nvias += 1
-                else:
-                    wl += 1
-        print("END")
-        print("WL", wl, "VIAS", nvias)
+                    for l in (p[2], q[2]):
+                        out.append(svg_rect(px(p[0], l) - 7, py(p[1]) - 7, 14, 14, colour[name], "black", 2))
+
+    # 4. Pins: a filled circle on M1 (where pins live) with the net's name,
+    #    and a faint dashed ring at the same spot on M2 and M3 to help find them.
+    for name, pins in nets:
+        for x, y, _ in pins:
+            for l in (2, 3):
+                out.append(svg_circle(px(x, l), py(y), 9, "none", colour[name], 1.5, 'stroke-dasharray="3 2"'))
+            out.append(svg_circle(px(x, 1), py(y), 9, colour[name]))
+            out.append(svg_text(px(x, 1), py(y) - 12, name, 10, "middle", weight="bold", colour=colour[name]))
+
+    # 5. Legend below the panels: one entry per net, in columns, then the symbol key.
+    legend_top = TOP + panel_h + 50
+    per_column = 5
+    total = 0
+    for i, (name, pins) in enumerate(nets):
+        wl, nvias = count_wl_vias(routes.get(name, []))
+        total += wl + via_cost * nvias
+        x = GAP + (i // per_column) * 230
+        y = legend_top + (i % per_column) * 22
+        out.append(svg_rect(x, y - 12, 16, 16, colour[name], "black", 1))
+        out.append(svg_text(x + 24, y, f"{name}: {len(pins)} pins, WL {wl}, vias {nvias}", 13))
+    key_x = GAP + ((len(nets) - 1) // per_column + 1) * 230 + 20
+    out.append(svg_circle(key_x + 8, legend_top - 4, 8, "white"))
+    out.append(svg_text(key_x + 24, legend_top, "pin (on M1)", 13))
+    out.append(svg_rect(key_x + 1, legend_top + 22 - 11, 14, 14, "white", "black", 2))
+    out.append(svg_text(key_x + 24, legend_top + 22, "via (shown on both layers)", 13))
+    out.append(svg_rect(key_x, legend_top + 44 - 12, 16, 16, "#9e9e9e"))
+    out.append(svg_text(key_x + 24, legend_top + 44, "block", 13))
+
+    # Picture title, and the SVG wrapper around everything.
+    file_name = in_path.replace("\\", "/").split("/")[-1]
+    out.insert(0, svg_text(GAP, 26, f"{file_name}: {len(nets)} nets, "
+                                    f"{W} x {H} grid, via cost {via_cost}, total cost {total}", 17, weight="bold"))
+    width = 3 * panel_w + 4 * GAP
+    height = legend_top + per_column * 22 + 20
+    out.insert(0, svg_rect(0, 0, width, height, "white"))
+    out.insert(0, f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+                  f'viewBox="0 0 {width} {height}" font-family="Segoe UI, Arial, sans-serif">')
+    out.append("</svg>")
+    print("\n".join(out))
 
 
 def main():
@@ -252,8 +406,10 @@ def main():
         W, H, via_cost, blocks, nets = parse(sys.argv[2])
         routes = route_all(W, H, via_cost, blocks, nets)
         print_routes(nets, routes)
+    elif len(sys.argv) == 4 and sys.argv[1] == "draw":
+        draw(sys.argv[2], sys.argv[3])
     else:
-        sys.exit("usage: python3 run.py route FILE")
+        sys.exit("usage: python3 run.py route FILE  |  python3 run.py draw FILE ROUTES")
 
 
 if __name__ == "__main__":

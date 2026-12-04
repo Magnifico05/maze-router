@@ -1,0 +1,22 @@
+== maze final submission  submission: C:\Users\Ali\Documents\Ali\University\Fall 26\DD2\project2\maze-router
+
+-- core cases
+PASS  open
+PASS  block
+PASS  tree
+
+-- full cases
+PASS  multi  -- total cost 130 (WL + 2 x vias), reference 130, bound 149.50
+PASS  bus  -- total cost 232 (WL + 2 x vias), reference 232, bound 266.80
+
+Visualization (run.py draw):
+PASS  multi_draw  -- 328 shapes, all 6 names labelled
+
+Automatic score (slides and presentation 15, GitHub history 10 and the interview 15 are marked by hand;
+ the intermediate checkpoint's 10 come from a run of --only core on November 26):
+  core cases              3/3   10.0 / 10
+  full cases              2/2   30.0 / 30
+  visualization           1/1   10.0 / 10
+  total                         50.0 / 50
+
+maze final submission: 6/6 passed

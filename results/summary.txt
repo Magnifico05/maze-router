@@ -1,0 +1,5 @@
+open   cost   14    0.07 s   rip-ups: 0 order: A
+block  cost   15    0.10 s   rip-ups: 0 order: B
+tree   cost   20    0.08 s   rip-ups: 0 order: T
+multi  cost  130    0.17 s   rip-ups: 6 order: N2 N5 N1 N4 N3 N6
+bus    cost  232    0.13 s   rip-ups: 1 order: N7 N1 N2 N3 N4 N5 N6 N8 N9
