@@ -5,12 +5,14 @@
 #   False = vertical   (north-south, y changes)  --> M2
 HORIZONTAL = {1: True, 2: False, 3: True}
 
-# How many times route_all may rip up and retry before giving up.
-MAX_TRIES = 200
+# How many seconds route_all may keep ripping up and retrying (the grader allows 120).
+TIME_LIMIT = 100
 
 
 import heapq
+import random  # used to shuffle the order when rip-up goes in circles
 import sys     # sys.argv = the command-line words, sys.exit = stop with a message
+import time
 
 def parse(path):
     """Read an input file.
@@ -150,6 +152,70 @@ def route_net(pins, blocked, bad_vias, W, H, via_cost):
     return branches
 
 
+def try_order(order, pin_list, W, H, via_cost, blocks):
+    """Route every net, one after another, in the given order.
+
+    order     list of net names, e.g. ["N3", "N1", "N2"]
+    pin_list  dict: net name -> its pins, in the order they should join
+    Returns (routes, None) if every net fits, or (None, name) for the first net that fails.
+    """
+    all_pins = set().union(*pin_list.values())          # every pin of every net
+    used = set()                                        # points taken by the nets routed so far
+    vias = set()                                        # their vias, as (x, y, cut)
+    routes = {}
+    for name in order:
+        # DR1: we may not touch other nets' points, or other nets' pins (routed yet or not).
+        other_pins = all_pins - set(pin_list[name])
+        blocked = blocks | used | other_pins
+        # DR3: our via may not sit on or next to (diagonals too) another net's via on the
+        # same cut, so every via already placed forbids the 3x3 square around it.
+        bad_vias = {(x + dx, y + dy, cut) for x, y, cut in vias
+                    for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+        branches = route_net(pin_list[name], blocked, bad_vias, W, H, via_cost)
+        if branches is None:
+            return None, name
+        routes[name] = branches
+        # Remember this net's points and vias so the next nets avoid them.
+        for b in branches:
+            used.update(b)
+            for p, q in zip(b, b[1:]):
+                if p[2] != q[2]:                        # a layer change = a via
+                    vias.add((p[0], p[1], min(p[2], q[2])))
+    return routes, None
+
+
+def route_all(W, H, via_cost, blocks, nets):
+    """Route all nets, ripping up and re-routing when one fails.
+
+    Start with the file order.  When a net fails, move it to the FRONT of the order
+    (so it gets routed while the grid is still empty) and route everything again.
+    If an order comes back that we already tried, we are going in circles, so we
+    shuffle the net order and every net's pin order (the full cases allow any pin order).
+    The shuffle uses a fixed seed, so every run gives the same answer.
+    """
+    pin_list = {name: list(pins) for name, pins in nets}
+    order = [name for name, _ in nets]
+    tried = set()                                       # orders we already tried
+    rng = random.Random(1)                              # fixed seed
+    rip_ups = 0
+    start = time.time()
+    while time.time() - start < TIME_LIMIT:
+        routes, failed = try_order(order, pin_list, W, H, via_cost, blocks)
+        if routes:
+            # Goes to stderr, so the grader ignores it; useful for the report.
+            print("rip-ups:", rip_ups, "order:", " ".join(order), file=sys.stderr)
+            return routes
+        rip_ups += 1
+        order.remove(failed)
+        order.insert(0, failed)                         # the failed net goes first
+        if tuple(order) in tried:
+            rng.shuffle(order)
+            for pins in pin_list.values():
+                rng.shuffle(pins)
+        tried.add(tuple(order))
+    sys.exit("could not route every net in time")
+
+
 def print_routes(nets, routes):
     """Print every net in FILE order, in the handout's format:
 
@@ -184,9 +250,7 @@ def main():
 
     if len(sys.argv) == 3 and sys.argv[1] == "route":
         W, H, via_cost, blocks, nets = parse(sys.argv[2])
-        routes = {}
-        for name, pins in nets:
-            routes[name] = route_net(pins, blocks, set(), W, H, via_cost)
+        routes = route_all(W, H, via_cost, blocks, nets)
         print_routes(nets, routes)
     else:
         sys.exit("usage: python3 run.py route FILE")
