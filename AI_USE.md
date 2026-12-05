@@ -20,3 +20,10 @@ A* search and PathFinder (negotiated congestion) as alternatives to my Lee route
 a generator for hidden-style and scaling test cases, a script for the four bus.txt
 report items, and a script comparing the three methods on the same inputs.
 I chose the alternatives, reviewed the code and checked every result with the course grader.
+
+## Viewer and unroutable proof (2026-12-05)
+Claude Opus 5.5 was used on 12/5/2026: asked to write an interactive step-by-step viewer
+(`viewer_app.py` + `viewer_app.html`) that shows Lee, A* and PathFinder routing any case,
+or a grid I draw myself, using the real router code; and to write `prove_unroutable.py`,
+which proves that the test cases my router fails have no legal routing at all.
+I tested the viewer on every case and checked every routing with the course grader.

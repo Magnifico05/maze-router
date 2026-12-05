@@ -68,8 +68,11 @@ def dr3_conflicts(routes):
     return out
 
 
-def pathfinder(W, H, via_cost, blocks, nets, max_rounds=100, time_limit=20):
-    """Returns (routes or None, rounds used)."""
+def pathfinder(W, H, via_cost, blocks, nets, max_rounds=100, time_limit=20, on_round=None, on_net=None):
+    """Returns (routes or None, rounds used).
+    For the viewer only:
+      on_net(round, net, present, routes, users, history)          after each net is re-routed
+      on_round(round, present, routes, shared points, DR3 conflicts)  after every round"""
     pin_list = {name: list(pins) for name, pins in nets}
     all_pins = set().union(*pin_list.values())
     routes = {}                     # net -> branches
@@ -111,8 +114,12 @@ def pathfinder(W, H, via_cost, blocks, nets, max_rounds=100, time_limit=20):
                 points[name] = tree
                 for p in tree:
                     users[p] = users.get(p, 0) + 1
+            if on_net:
+                on_net(rnd, name, present, routes, users, history)
         shared = [p for p, n in users.items() if n > 1]
         conflicts = dr3_conflicts(routes)
+        if on_round:
+            on_round(rnd, present, routes, shared, conflicts)
         if not shared and not conflicts and len(routes) == len(nets):
             return routes, rnd
         for key in shared + conflicts:

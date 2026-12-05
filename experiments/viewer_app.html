@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Maze router viewer</title>
+<style>
+  :root { --blue: #2f6fd6; --line: #d6dbe1; --soft: #f5f7f9; --text: #1f2328; --muted: #59636e; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; margin: 0; color: var(--text); background: #fff; }
+  header { padding: 14px 20px 4px; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  .intro { color: var(--muted); font-size: 13.5px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+  .main { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 12px 20px 30px; align-items: start; }
+  aside { position: sticky; top: 10px; display: flex; flex-direction: column; gap: 10px; }
+  .card { background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .card h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  #desc { font-size: 13.5px; line-height: 1.5; }
+  #desc ol { margin: 4px 0 0; padding-left: 18px; }
+  #desc li { margin-bottom: 3px; }
+  #nowHead { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+  #nowText { font-size: 14px; line-height: 1.5; }
+  #nowText.err, #nowHead.err { color: #b42318; }
+  #summary { font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+  label.lbl { font-size: 13px; color: var(--muted); }
+  button, select, input { font: inherit; font-size: 14px; }
+  button, select { padding: 5px 10px; border: 1px solid #c4cad1; border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover:not(:disabled) { background: #eef3ff; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--blue); color: #fff; border-color: var(--blue); font-weight: 600; padding: 5px 16px; }
+  button.primary:hover:not(:disabled) { background: #2560bd; }
+  input[type=number] { width: 56px; padding: 4px 6px; border: 1px solid #c4cad1; border-radius: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #player { position: sticky; top: 0; z-index: 5; margin-bottom: 8px; }
+  #play { min-width: 86px; font-weight: 600; }
+  #slider { flex: 1; min-width: 160px; }
+  .stepTxt { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+  .phases { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 8px; }
+  .phase { padding: 2px 9px; border-radius: 999px; font-size: 12px; background: #e3e7eb; color: var(--muted); }
+  .phase.on { background: var(--blue); color: #fff; }
+  .phase.done { background: #d3e8d8; color: #1b5e2b; }
+  .head { font-size: 14px; margin: 10px 0 3px; font-variant-numeric: tabular-nums; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+  .chip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 9px; border-radius: 999px; background: #fff;
+          border: 2px solid #e1e4e8; font-size: 13px; cursor: pointer; }
+  .chip.sel { border-color: var(--text); }
+  .chip i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 1px solid #333; }
+  .chip b { color: #999; font-weight: 400; }
+  .legend { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .sw { width: 14px; height: 14px; border: 1px solid #555; display: inline-block; flex: none; font-style: normal;
+        font-size: 12px; line-height: 12px; text-align: center; }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .hidden { display: none !important; }
+  #fx { position: fixed; inset: 0; pointer-events: none; z-index: 50; }
+  #toast { position: fixed; top: 18px; left: 50%; transform: translate(-50%, -30px); opacity: 0; z-index: 60;
+           background: #1b7f3b; color: #fff; padding: 9px 18px; border-radius: 999px; font-weight: 600; font-size: 15px;
+           box-shadow: 0 6px 24px rgba(0,0,0,.18); transition: all .35s cubic-bezier(.2,.9,.3,1.3); pointer-events: none; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #chart { display: block; width: 100%; }
+  .chartTitle span { font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Maze router viewer</h1>
+  <div class="intro">Every grid point is (x, y, layer). M1 and M3 wires run east-west only, M2 north-south only,
+    and a via moves one layer up or down. A wire step costs 1 and a via costs the via cost.</div>
+</header>
+
+<div class="toolbar">
+  <label class="lbl">1. Case</label> <select id="case"></select>
+  <button id="newGrid">＋ New empty grid</button>
+  <button id="editBtn">✎ Edit grid</button>
+  <span style="width:16px"></span>
+  <label class="lbl">2. Method</label>
+  <select id="method">
+    <option value="lee">Lee (run.py), step by step</option>
+    <option value="astar">A*, step by step</option>
+    <option value="both" selected>Lee vs A*, side by side</option>
+    <option value="pathfinder">PathFinder, round by round</option>
+    <option value="compare">Compare all three (final results)</option>
+  </select>
+  <button id="route" class="primary">3. Route ▶</button>
+</div>
+
+<div class="main">
+  <aside>
+    <div class="card"><h3 id="descTitle">How it works</h3><div id="desc"></div></div>
+    <div class="card"><h3>What is happening</h3><div id="nowHead"></div><div id="nowText"></div><div class="phases" id="phases"></div></div>
+    <div class="card hidden" id="chartCard"><h3 class="chartTitle" id="chartTitle">Live chart</h3><canvas id="chart"></canvas></div>
+    <div class="card"><h3>Result</h3><div id="summary">Not routed yet.</div></div>
+    <div class="card"><h3>Legend</h3><div class="legend" id="legend"></div></div>
+  </aside>
+
+  <section id="stage">
+    <div id="editor" class="card">
+      <div class="row">
+        <label class="lbl">Grid</label> <input type="number" id="W" min="2" max="40"> ×
+        <input type="number" id="H" min="2" max="40">
+        <label class="lbl">via cost</label> <input type="number" id="V" min="1" max="20">
+        <button id="resize">Apply</button>
+        <span style="width:12px"></span>
+        <label class="lbl">Click places</label>
+        <select id="tool">
+          <option value="pin">a pin of the selected net</option>
+          <option value="block">a block</option>
+          <option value="erase">nothing (erase)</option>
+        </select>
+        <select id="blockLayer" class="hidden">
+          <option value="0">on the layer I click</option>
+          <option value="all">on all three layers</option>
+        </select>
+        <button id="clearAll">Clear all</button>
+      </div>
+      <div class="chips" id="nets"></div>
+    </div>
+
+    <div id="player" class="card hidden">
+      <div class="row">
+        <select id="branch"></select>
+        <button id="first" title="Start (Home)">⏮</button>
+        <button id="back" title="Step back (←)">◀</button>
+        <button id="play" title="Play / pause (space)">▶ Play</button>
+        <button id="fwd" title="Step forward (→)">▶|</button>
+        <button id="last" title="End (End)">⏭</button>
+        <select id="speed" title="speed">
+          <option value="2">very slow</option>
+          <option value="6" selected>slow</option>
+          <option value="20">medium</option>
+          <option value="80">fast</option>
+          <option value="300">very fast</option>
+        </select>
+        <label class="lbl" id="autoWrap"><input type="checkbox" id="autoNext" checked> then the next branch</label>
+      </div>
+      <div class="row" style="margin-top:6px"><input type="range" id="slider" min="0" value="0"><span class="stepTxt" id="stepText"></span></div>
+    </div>
+
+    <div class="head" id="head1"></div><canvas id="cv1"></canvas>
+    <div class="head" id="head2"></div><canvas id="cv2"></canvas>
+    <div class="head" id="head3"></div><canvas id="cv3"></canvas>
+  </section>
+</div>
+
+<canvas id="fx"></canvas><div id="toast"></div>
+<script>
+// ================================================================= texts
+const DESC = {
+  edit: ["Your problem", `<p style="margin:0">Choose a method at the top and press <b>Route</b>. To change the problem:</p><ol>
+    <li>Click on <b>M1</b> to add a pin to the selected net. Pins always sit on M1, and they join in the order you click them (the number in the pin).</li>
+    <li><b>＋ net</b> adds another net. Click a net's chip to select it.</li>
+    <li>Set "Click places" to <b>a block</b> and drag over cells. Nothing can enter a block.</li></ol>`],
+  lee: ["Lee's algorithm (run.py)", `<p style="margin:0">Lee (1961) routes one branch as a <b>wave</b>:</p><ol>
+    <li>The net's tree gets label <b>0</b>.</li>
+    <li>Repeatedly <b>finish the cheapest waiting point</b>. Its label is now final. It offers each neighbour <i>its label + move cost</i> (1 for a wire step, the via cost for a via) if that is cheaper than what the neighbour had.</li>
+    <li>When nothing is waiting, every reachable point holds its cheapest cost from the tree.</li>
+    <li><b>Trace-back</b>: from the pin, step to the first neighbour (N, E, S, W, Up, Down) whose label + move cost equals the current label, until a label-0 point.</li></ol>
+    <p class="muted" style="margin:6px 0 0">Always the cheapest path, but it labels everything it can reach.</p>`],
+  astar: ["A* search", `<p style="margin:0">A* (Hart, Nilsson &amp; Raphael, 1968) is Lee with one change:</p><ol>
+    <li>Waiting points are ordered by <b>label + estimate</b>, where the estimate is the distance to the pin plus one via per layer above M1.</li>
+    <li>The estimate never overestimates the real remaining cost, so the path found is still the cheapest.</li>
+    <li>It <b>stops as soon as the pin is finished</b>, then traces back exactly like Lee.</li></ol>
+    <p class="muted" style="margin:6px 0 0">Same cost, far fewer labelled points: the wave leans towards the pin.</p>`],
+  pathfinder: ["PathFinder", `<p style="margin:0">PathFinder (McMurchie &amp; Ebeling, 1995) solves the "who goes first" problem by negotiating:</p><ol>
+    <li>Route <b>every net</b>. Sharing a point with another net is <i>allowed</i>, but it costs extra.</li>
+    <li>After each round, every shared point gets more expensive. The present price grows ×1.5 per round, and a <b>history</b> cost grows on points that stay fought over. A via breaking DR3 is priced the same way.</li>
+    <li>Rip up and re-route all nets, one by one, with the new prices. Nets with cheap alternatives move away.</li>
+    <li>Stop when nothing is shared: that is a legal routing.</li></ol>
+    <p class="muted" style="margin:6px 0 0">run.py instead routes nets one at a time and never allows sharing (rip-up and re-route).</p>`],
+  compare: ["Comparing the three", `<ol>
+    <li><b>Lee + rip-up</b> (run.py): nets one at a time, full wave for every branch.</li>
+    <li><b>A* + rip-up</b>: same, but each branch uses the directed search. Same cost, far fewer labelled points.</li>
+    <li><b>PathFinder</b>: all nets together, negotiating over shared points. Often cheaper, because no net gets a free first choice.</li></ol>
+    <p class="muted" style="margin:6px 0 0">Every result is checked with the course grader.</p>`],
+};
+DESC.both = ["Lee (top) vs A* (bottom)", DESC.lee[1].replace(`<p class="muted"`, `<p class="muted" hidden`) +
+  `<p style="margin:6px 0 0"><b>A*</b> (bottom) is the same but orders waiting points by <b>label + estimate</b> (distance to the pin + vias down to M1) and stops at the pin. Same cost, far fewer labelled points.</p>`];
+
+// ================================================================= state
+const COLOURS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#00a6a6", "#f032e6",
+                 "#9a6324", "#808000", "#000075", "#ff6f91", "#2f4f4f", "#bfa100", "#7a0019"];
+const GAP = 34, TOPPAD = 22, BOTPAD = 18;
+let CELL = 22;
+let P = null, R = null, mode = "edit", selNet = 0;
+let view = 0, step = 0, maxStep = 0, playing = false, timer = null;
+
+const el = id => document.getElementById(id);
+const K = (x, y, l) => x + "," + y + "," + l;
+const pt = p => `(${p[0]}, ${p[1]}, M${p[2]})`;
+const colourOf = name => COLOURS[Math.max(0, P.nets.findIndex(n => n.name === name)) % COLOURS.length];
+const branchMode = () => ["lee", "astar", "both"].includes(mode);
+const rowsOf = () => mode === "lee" ? ["lee"] : mode === "astar" ? ["astar"] : ["lee", "astar"];
+const NAME = { lee: "Lee (run.py)", astar: "A*", pathfinder: "PathFinder" };
+
+// ================================================================= problems
+async function loadCases() {
+  const names = await (await fetch("/api/cases")).json();
+  const groups = { "Public cases": [], "Generated (like the hidden cases)": [], "Generated (scaling)": [] };
+  names.forEach(n => (["open", "block", "tree", "multi", "bus"].includes(n) ? groups["Public cases"]
+    : n.startsWith("scale") ? groups["Generated (scaling)"] : groups["Generated (like the hidden cases)"]).push(n));
+  for (const [g, list] of Object.entries(groups)) {
+    const og = document.createElement("optgroup"); og.label = g;
+    list.forEach(n => { const o = document.createElement("option"); o.value = n; o.textContent = n + ".txt"; og.appendChild(o); });
+    el("case").appendChild(og);
+  }
+  const o = document.createElement("option"); o.value = "__custom"; o.textContent = "(my own grid)"; el("case").appendChild(o);
+  el("case").value = "tree"; await loadCase("tree");
+}
+async function loadCase(name) {
+  const p = await (await fetch("/api/case?name=" + encodeURIComponent(name))).json();
+  P = { W: p.W, H: p.H, via_cost: p.via_cost, blocks: new Set(p.blocks.map(b => K(...b))), nets: p.nets.map(([name, pins]) => ({ name, pins })) };
+  selNet = 0;
+  enterEdit(`Loaded ${name}.txt`, `${P.nets.length} net(s) on a ${P.W} × ${P.H} grid, via cost ${P.via_cost}. Pick a method and press Route, or change the grid first.`);
+}
+function newGrid() {
+  P = { W: 12, H: 9, via_cost: 2, blocks: new Set(), nets: [{ name: "A", pins: [] }] };
+  selNet = 0; el("case").value = "__custom";
+  enterEdit("Empty 12 × 9 grid", "Click on M1 to place net A's pins. ＋ net adds more nets. Switch “Click places” to a block to draw walls.");
+}
+
+// ================================================================= editor
+function enterEdit(head, text) {
+  stop(); mode = "edit"; R = null;
+  el("editor").classList.remove("hidden"); el("player").classList.add("hidden");
+  el("W").value = P.W; el("H").value = P.H; el("V").value = P.via_cost;
+  now(head || "Editing", text || "Click on the grid to change it, then press Route.");
+  phases([]); el("summary").textContent = "Not routed yet.";
+  drawNets(); layout(); render();
+}
+function drawNets() {
+  const box = el("nets"); box.innerHTML = "";
+  P.nets.forEach((n, i) => {
+    const c = document.createElement("span"); c.className = "chip" + (i === selNet ? " sel" : "");
+    c.innerHTML = `<i style="background:${COLOURS[i % COLOURS.length]}"></i>net ${n.name}: ${n.pins.length} pin(s) <b title="delete this net">✕</b>`;
+    c.onclick = e => {
+      if (e.target.tagName === "B") { P.nets.splice(i, 1); selNet = Math.max(0, Math.min(selNet, P.nets.length - 1)); }
+      else { selNet = i; el("tool").value = "pin"; el("blockLayer").classList.add("hidden"); }
+      drawNets(); render();
+    };
+    box.appendChild(c);
+  });
+  const add = document.createElement("button"); add.textContent = "＋ net";
+  add.onclick = () => {
+    const used = new Set(P.nets.map(n => n.name)); let name = "";
+    for (let i = 0; !name; i++) { const c = i < 26 ? String.fromCharCode(65 + i) : "N" + i; if (!used.has(c)) name = c; }
+    P.nets.push({ name, pins: [] }); selNet = P.nets.length - 1; el("tool").value = "pin"; el("blockLayer").classList.add("hidden"); drawNets(); render();
+  };
+  box.appendChild(add);
+}
+function pinAt(x, y) { for (const n of P.nets) { const j = n.pins.findIndex(p => p[0] === x && p[1] === y); if (j >= 0) return [n, j]; } return null; }
+let paint = null;
+function editClick(x, y, l, first) {
+  const tool = el("tool").value;
+  if (tool === "pin") {
+    if (!first) return;
+    const hit = pinAt(x, y);
+    if (hit) hit[0].pins.splice(hit[1], 1);
+    else if (P.blocks.has(K(x, y, 1))) { now("Can't place a pin there", "There is a block on M1 at that point, and pins always sit on M1.", true); return; }
+    else if (!P.nets.length) { now("No net selected", "Add a net first with ＋ net.", true); return; }
+    else P.nets[selNet].pins.push([x, y]);
+    drawNets();
+  } else if (tool === "block") {
+    const layers = el("blockLayer").value === "all" ? [1, 2, 3] : [l];
+    if (first) paint = !layers.every(m => P.blocks.has(K(x, y, m)));
+    for (const m of layers) { if (paint && m === 1 && pinAt(x, y)) continue; paint ? P.blocks.add(K(x, y, m)) : P.blocks.delete(K(x, y, m)); }
+  } else {
+    const hit = pinAt(x, y); if (hit) hit[0].pins.splice(hit[1], 1);
+    P.blocks.delete(K(x, y, l)); drawNets();
+  }
+  render();
+}
+function readSize() {
+  const W = +el("W").value, H = +el("H").value, V = +el("V").value;
+  if (W >= 2 && W <= 40 && H >= 2 && H <= 40) { P.W = W; P.H = H; }
+  if (V >= 1 && V <= 20) P.via_cost = V;
+  for (const s of [...P.blocks]) { const [x, y] = s.split(",").map(Number); if (x >= P.W || y >= P.H) P.blocks.delete(s); }
+  P.nets.forEach(n => n.pins = n.pins.filter(p => p[0] < P.W && p[1] < P.H));
+}
+
+// ================================================================= routing
+async function route() {
+  if (mode === "edit") readSize();
+  if (!P.nets.length) return now("Nothing to route", "Add at least one net with two pins.", true);
+  for (const n of P.nets) if (n.pins.length < 2) return now("Not ready", `Net ${n.name} needs at least 2 pins.`, true);
+  const method = el("method").value;
+  now("Routing…", "Python is routing the problem with the real router code.");
+  el("route").disabled = true;
+  try {
+    const body = { method, problem: { W: P.W, H: P.H, via_cost: P.via_cost, blocks: [...P.blocks].map(s => s.split(",").map(Number)), nets: P.nets.map(n => [n.name, n.pins]) } };
+    const res = await fetch("/api/route", { method: "POST", body: JSON.stringify(body) });
+    const out = await res.json();
+    if (!res.ok) return now("Can't route this", out.error, true);
+    if (!out.ok && !(out.rounds && out.rounds.length)) return now("No routing found", out.message, true);
+    R = out; mode = method;
+    el("editor").classList.add("hidden");
+    if (branchMode()) setupBranches(); else if (mode === "pathfinder") setupPF(); else setupCompare();
+  } catch (e) { now("Lost the Python server", "Is viewer_app.py still running in the terminal?", true); }
+  finally { el("route").disabled = false; }
+}
+
+// ================================================================= Lee / A* / both
+function setupBranches() {
+  el("player").classList.remove("hidden"); el("branch").classList.remove("hidden"); el("autoWrap").classList.remove("hidden");
+  const sel = el("branch"); sel.innerHTML = "";
+  R.branches.forEach((b, i) => { const o = document.createElement("option"); o.value = i; o.textContent = `${i + 1}. net ${b.net}, branch ${b.i} of ${b.of}`; sel.appendChild(o); });
+  const o = document.createElement("option"); o.value = R.branches.length; o.textContent = "★ final routing (all nets)"; sel.appendChild(o);
+  el("summary").innerHTML = `Total cost <b>${R.cost}</b> = WL ${R.wl} + ${P.via_cost} × ${R.vias} vias.<br>` +
+    `Net order that worked: ${R.order.join(" ")} (${R.rip_ups} rip-up${R.rip_ups === 1 ? "" : "s"}).<br>Course grader: <b>${R.legal}</b>.`;
+  loadView(0);
+}
+function loadView(i) {
+  stop(); view = i; el("branch").value = i; step = 0; maxStep = 0;
+  if (i < R.branches.length) { const b = R.branches[i]; maxStep = Math.max(...rowsOf().map(k => b[k].steps.length + b[k].path.length)); }
+  el("slider").max = maxStep; layout(); render();
+}
+
+// What one run looks like after `step` steps.
+function runState(run) {                     // cached: the frame loop calls this 60 times a second
+  if (run._step === step && run._s) return run._s;
+  run._step = step; return (run._s = computeRunState(run));
+}
+function computeRunState(run) {
+  const n = run.steps.length, shown = Math.min(step, n), pathShown = Math.max(0, Math.min(step - n, run.path.length));
+  const finished = new Map(), offered = new Map();
+  for (let i = 0; i < shown; i++) { const s = run.steps[i]; finished.set(K(s[0], s[1], s[2]), s[3]); for (const q of s[4]) offered.set(K(q[0], q[1], q[2]), q[3]); }
+  return { n, shown, pathShown, finished, offered, current: shown > 0 && pathShown === 0 ? run.steps[shown - 1] : null };
+}
+function labelOf(run, p) { const s = run.steps.find(s => s[0] === p[0] && s[1] === p[1] && s[2] === p[2]); return s ? s[3] : 0; }
+function hOf(p, t) { return Math.abs(p[0] - t[0]) + Math.abs(p[1] - t[1]) + (p[2] - 1) * P.via_cost; }
+
+function storyBranch() {
+  if (view >= R.branches.length) {
+    phases(["Labelling", "Trace-back", "Done"], 4);
+    return now(`All ${P.nets.length} net(s) routed: total cost ${R.cost}`,
+      `Nets went in the order ${R.order.join(", ")}. Each could only use points no earlier net had taken, and its vias had to stay ` +
+      `one point away from other nets' vias (DR3). The course grader says <b>${R.legal}</b>.`);
+  }
+  const b = R.branches[view], key = mode === "astar" ? "astar" : "lee", run = b[key], S = runState(run), t = b.target, V = P.via_cost;
+  const cost = labelOf(run, run.path[0]);
+  if (step === 0) {
+    phases(["Labelling", "Trace-back", "Done"], 0);
+    return now(`Net ${b.net}, branch ${b.i} of ${b.of}: reach the pin at (${t[0]}, ${t[1]})`,
+      `The net's tree (green) has label 0. The red ring is the pin to connect. Grey points can't be entered.` +
+      (b.i > 1 ? ` The tree already holds the earlier branches, so this one may split off anywhere along them.` : "") + ` Press <b>▶ Play</b> or <b>▶|</b> to step.`);
+  }
+  if (S.current) {
+    phases(["Labelling", "Trace-back", "Done"], 1);
+    const s = S.current, offers = s[4];
+    const offerTxt = offers.length
+      ? `It offers ${offers.slice(0, 4).map(q => `${pt(q)} label <b>${q[3]}</b>`).join(", ")}${offers.length > 4 ? ", …" : ""} (dashed orange).`
+      : `None of its neighbours gets a cheaper label from it.`;
+    const why = key === "astar"
+      ? `A* picks the waiting point with the smallest <i>label + estimate</i>: ${s[3]} + ${hOf(s, t)} = ${s[3] + hOf(s, t)}.`
+      : `It is the cheapest waiting point, so ${s[3]} is its final cost.`;
+    let extra = "";
+    if (S.shown === S.n) extra = key === "astar" ? ` <b>That was the pin: A* stops here.</b>` : ` <b>Nothing is waiting any more: labelling is done.</b> The pin's label, ${cost}, is the branch cost.`;
+    if (mode === "both" && step > b.astar.steps.length && step <= b.lee.steps.length) extra += ` <i>(A*, below, already finished after ${b.astar.steps.length} points.)</i>`;
+    return now(`Step ${S.shown}: finish ${pt(s)} with label ${s[3]}`, `${why} ${offerTxt}${extra}`);
+  }
+  if (S.pathShown > 0 && S.pathShown < run.path.length) {
+    phases(["Labelling", "Trace-back", "Done"], 2);
+    const p = run.path[S.pathShown - 1], q = run.path[S.pathShown], lp = S.pathShown === 1 ? cost : labelOf(run, p), lq = labelOf(run, q);
+    const mv = p[2] === q[2] ? 1 : V, kind = p[2] === q[2] ? "a wire step" : "a via";
+    return now(`Trace-back: at ${pt(p)}, label ${lp}`,
+      `Check the neighbours in the order N, E, S, W, Up, Down. The first one whose label + move cost = ${lp} is ${pt(q)}: ${lq} + ${mv} (${kind}) = ${lp}. Step there.`);
+  }
+  phases(["Labelling", "Trace-back", "Done"], 3);
+  const nv = run.path.filter((p, k) => k && p[2] !== run.path[k - 1][2]).length;
+  const cmp = mode === "both" ? ` Lee finished <b>${b.lee.steps.length}</b> points, A* only <b>${b.astar.steps.length}</b> (${Math.round(100 * b.astar.steps.length / Math.max(1, b.lee.steps.length))}%), for the same cost.` : "";
+  return now(`Branch done: cost ${cost}`, `${run.path.length - 1 - nv} wire step(s) + ${nv} via(s) × ${V}, back to a label-0 tree point.${cmp} ` +
+    `These points now join the tree, so the next branch starts from all of them with label 0.`);
+}
+
+// ================================================================= PathFinder
+function setupPF() {
+  el("player").classList.remove("hidden"); el("branch").classList.add("hidden"); el("autoWrap").classList.add("hidden");
+  step = 0; maxStep = R.rounds.length - 1; el("slider").max = maxStep;
+  el("summary").innerHTML = R.ok ? `Total cost <b>${R.cost}</b> = WL ${R.wl} + ${P.via_cost} × ${R.vias} vias, after ${R.n_rounds} round(s).<br>Course grader: <b>${R.legal}</b>.`
+                                 : `<span style="color:#b42318">${R.message}</span>`;
+  layout(); render();
+}
+function storyPF() {
+  const r = R.rounds[step], nRounds = R.rounds[R.rounds.length - 1].round;
+  phases(Array.from({ length: nRounds }, (_, i) => "round " + (i + 1)), r.round, true);
+  if (r.kind === "net") {
+    const mine = new Set(); (r.routes[r.net] || []).forEach(b => b.forEach(p => mine.add(K(...p))));
+    const sharedMine = r.shared.filter(p => mine.has(K(...p))).length;
+    const first = r.round === 1;
+    return now(`Round ${r.round}: re-route net ${r.net}`,
+      (first ? `In round 1 nothing has a price yet, so net ${r.net} simply takes its cheapest path, even through other nets' points. `
+             : `Net ${r.net} is ripped up and routed again with today's prices: a point used by another net costs × (1 + ${r.present} × users), and red-tinted points carry extra history cost from earlier fights. `) +
+      (!r.routes[r.net] ? `<b>It found no route this time.</b>` :
+       sharedMine ? `It still shares <b>${sharedMine}</b> point(s) with other nets (red ✕): for now that is still the cheapest option.`
+                  : `It now shares <b>no</b> point with any other net.`));
+  }
+  const problems = r.shared.length + r.conflicts.length;
+  const last = step === R.rounds.length - 1;
+  if (problems) return now(`End of round ${r.round}: ${problems} problem(s) left`,
+    `<b>${r.shared.length}</b> point(s) are used by 2+ nets (red ✕) and <b>${r.conflicts.length}</b> via(s) break DR3 (orange ring). ` +
+    `Each of these gets +1 history cost (redder tint), and sharing becomes 1.5× more expensive. Next round every net is routed again with these prices.`);
+  return now(`End of round ${r.round}: nothing shared, no DR3 conflict`,
+    last && R.ok ? `<b>That is a legal routing</b>, total cost ${R.cost}. The course grader says <b>${R.legal}</b>.` : `Done.`);
+}
+
+// ================================================================= Compare
+function setupCompare() {
+  el("player").classList.add("hidden");
+  const m = R.methods, ok = Object.entries(m).filter(([, r]) => r.ok);
+  const best = Math.min(...ok.map(([, r]) => r.cost));
+  el("summary").innerHTML = Object.entries(m).map(([k, r]) => r.ok
+    ? `<b>${NAME[k]}</b>: cost <b>${r.cost}</b>${r.cost === best ? " ★" : ""} (WL ${r.wl}, ${r.vias} vias), ${r.seconds} s, ${r.note}, ${r.legal}`
+    : `<b>${NAME[k]}</b>: ${r.note}`).join("<br>");
+  let text = "";
+  if (m.lee.ok && m.astar.ok) text += `Lee and A* reach the same cost (${m.lee.cost}). A* only searches less. `;
+  if (m.pathfinder.ok && m.lee.ok) text += m.pathfinder.cost < m.lee.cost
+    ? `PathFinder is <b>${m.lee.cost - m.pathfinder.cost} cheaper</b>: because the nets negotiate, no net gets the short paths just by going first.`
+    : m.pathfinder.cost > m.lee.cost ? `Here rip-up is cheaper by ${m.pathfinder.cost - m.lee.cost}: PathFinder's higher prices pushed some nets onto longer detours.`
+    : `PathFinder ties with rip-up on this problem.`;
+  now("Final routing of each method", text); phases([]);
+  layout(); render();
+}
+
+// ================================================================= drawing
+function layout() {
+  const avail = Math.max(560, el("stage").clientWidth - 4);
+  CELL = Math.max(8, Math.min(40, Math.floor((avail - 4 * GAP) / (3 * P.W))));
+  let rows = 1;
+  if (branchMode() && R && view < R.branches.length) rows = rowsOf().length;
+  if (mode === "compare") rows = 3;
+  ["cv1", "cv2", "cv3"].forEach((id, i) => {
+    const cv = el(id), dpr = window.devicePixelRatio || 1, w = 3 * P.W * CELL + 4 * GAP, h = P.H * CELL + TOPPAD + BOTPAD;
+    cv.width = w * dpr; cv.height = h * dpr; cv.style.width = w + "px"; cv.style.height = h + "px";
+    cv.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+    cv.classList.toggle("hidden", i >= rows); el("head" + (i + 1)).classList.toggle("hidden", i >= rows);
+  });
+}
+const X = (x, l) => GAP + (l - 1) * (P.W * CELL + GAP) + x * CELL;
+const Y = y => TOPPAD + (P.H - 1 - y) * CELL;
+const cx = (x, l) => X(x, l) + CELL / 2, cy = y => Y(y) + CELL / 2;
+function heat(t) { const a = [255, 243, 176], z = [47, 98, 214]; return `rgb(${a.map((v, i) => Math.round(v + (z[i] - v) * t)).join(",")})`; }
+function cell(g, x, y, l, c) { g.fillStyle = c; g.fillRect(X(x, l) + 1, Y(y) + 1, CELL - 2, CELL - 2); }
+function base(g) {
+  g.clearRect(0, 0, 5000, 5000);
+  for (let l = 1; l <= 3; l++) {
+    g.textAlign = "left"; g.textBaseline = "alphabetic"; g.fillStyle = "#1f2328"; g.font = "bold 13px Segoe UI, Arial";
+    g.fillText(`M${l}  ${l === 2 ? "↕ north-south" : "↔ east-west"}`, X(0, l), TOPPAD - 7);
+    g.fillStyle = "#fbfbfc"; g.fillRect(X(0, l), Y(P.H - 1), P.W * CELL, P.H * CELL);
+  }
+  P.blocks.forEach(s => { const [x, y, l] = s.split(",").map(Number); cell(g, x, y, l, "#9e9e9e"); });
+}
+function gridLines(g) {
+  g.textAlign = "center"; g.textBaseline = "middle";
+  for (let l = 1; l <= 3; l++) {
+    g.strokeStyle = "#e3e6ea"; g.lineWidth = 1; g.beginPath();
+    for (let x = 0; x <= P.W; x++) { g.moveTo(X(x, l) + .5, Y(P.H - 1)); g.lineTo(X(x, l) + .5, Y(-1)); }
+    for (let y = 0; y <= P.H; y++) { g.moveTo(X(0, l), Y(y - 1) + .5); g.lineTo(X(P.W, l), Y(y - 1) + .5); }
+    g.stroke(); g.strokeStyle = "#8c959f"; g.strokeRect(X(0, l) + .5, Y(P.H - 1) + .5, P.W * CELL, P.H * CELL);
+    g.fillStyle = "#8c959f"; g.font = "10px Segoe UI, Arial";
+    const every = CELL < 14 ? 5 : 1;
+    for (let x = 0; x < P.W; x += every) g.fillText(x, cx(x, l), Y(-1) + 9);
+    for (let y = 0; y < P.H; y += every) g.fillText(y, X(0, l) - 10, cy(y));
+  }
+}
+function wire(g, p, q, colour, w) { g.strokeStyle = colour; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(cx(p[0], p[2]), cy(p[1])); g.lineTo(cx(q[0], q[2]), cy(q[1])); g.stroke(); }
+function via(g, x, y, l, colour) { const s = CELL * .6, o = (CELL - s) / 2; g.fillStyle = colour; g.fillRect(X(x, l) + o, Y(y) + o, s, s); g.strokeStyle = "#111"; g.lineWidth = 2; g.strokeRect(X(x, l) + o, Y(y) + o, s, s); }
+function drawBranches(g, bs, colour, w) {
+  for (const b of bs) for (let k = 1; k < b.length; k++) if (b[k - 1][2] === b[k][2]) wire(g, b[k - 1], b[k], colour, w);
+  for (const b of bs) for (let k = 1; k < b.length; k++) if (b[k - 1][2] !== b[k][2]) { via(g, b[k][0], b[k][1], b[k - 1][2], colour); via(g, b[k][0], b[k][1], b[k][2], colour); }
+}
+function pins(g, numbered) {
+  g.textAlign = "center"; g.textBaseline = "middle";
+  P.nets.forEach((n, i) => n.pins.forEach((p, j) => {
+    const c = COLOURS[i % COLOURS.length];
+    g.fillStyle = c; g.strokeStyle = "#111"; g.lineWidth = 2; g.beginPath(); g.arc(cx(p[0], 1), cy(p[1]), CELL * .36, 0, 2 * Math.PI); g.fill(); g.stroke();
+    if (CELL >= 14) {
+      if (numbered) { g.fillStyle = "#fff"; g.font = `bold ${Math.floor(CELL * .4)}px Segoe UI, Arial`; g.fillText(j + 1, cx(p[0], 1), cy(p[1]) + 1); }
+      g.fillStyle = c; g.font = "bold 11px Segoe UI, Arial"; g.fillText(n.name, cx(p[0], 1), Y(p[1]) - 3);
+    }
+  }));
+}
+function dashed(g, p, colour, w) { g.setLineDash([4, 3]); g.strokeStyle = colour; g.lineWidth = w; g.strokeRect(X(p[0], p[2]) + 2, Y(p[1]) + 2, CELL - 4, CELL - 4); g.setLineDash([]); }
+
+function drawRun(g, b, run) {
+  base(g);
+  b.used.forEach(p => cell(g, p[0], p[1], p[2], "#d6d9dd"));
+  const S = runState(run), maxL = Math.max(1, ...run.steps.map(s => s[3]));
+  g.textAlign = "center"; g.textBaseline = "middle"; g.font = `${Math.max(8, Math.floor(CELL * .42))}px Segoe UI, Arial`;
+  const grow = ease(Math.min(1, age() / 260));
+  const freshKey = S.current ? K(S.current[0], S.current[1], S.current[2]) : "";
+  for (const [k, lab] of S.offered) if (!S.finished.has(k)) {                       // waiting: offered, not final
+    const [x, y, l] = k.split(",").map(Number); cell(g, x, y, l, "#ffffff");
+    if (CELL >= 16) { g.fillStyle = "#8c959f"; g.fillText(lab, cx(x, l), cy(y) + 1); }
+  }
+  for (const [k, lab] of S.finished) {                                               // finished: final label
+    const [x, y, l] = k.split(",").map(Number), t = lab / maxL;
+    if (k === freshKey) {                                                          // the newest point pops in
+      const sz = (CELL - 2) * (0.35 + 0.65 * grow); g.fillStyle = heat(t);
+      g.fillRect(cx(x, l) - sz / 2, cy(y) - sz / 2, sz, sz);
+    } else cell(g, x, y, l, heat(t));
+    if (CELL >= 16) { g.fillStyle = t > .55 ? "#fff" : "#333"; g.fillText(lab, cx(x, l), cy(y) + 1); }
+  }
+  b.tree.forEach(p => { cell(g, p[0], p[1], p[2], "#1b7f3b"); if (CELL >= 16) { g.fillStyle = "#fff"; g.fillText("0", cx(p[0], p[2]), cy(p[1]) + 1); } });
+  gridLines(g);
+  for (const [k] of S.offered) if (!S.finished.has(k)) dashed(g, k.split(",").map(Number), "#7aa7e8", 1.5);
+  b.pins.forEach(p => { g.fillStyle = "#555"; g.beginPath(); g.arc(cx(p[0], 1), cy(p[1]), CELL * .26, 0, 2 * Math.PI); g.fill(); });
+  if (S.current) {
+    const s = S.current;
+    g.globalAlpha = grow;
+    for (const q of s[4]) {
+      dashed(g, q, "#ff8c00", 2.5);
+      if (q[2] === s[2]) {                                                           // arrow grows towards the neighbour
+        const ex = cx(s[0], s[2]) + (cx(q[0], q[2]) - cx(s[0], s[2])) * grow, ey = cy(s[1]) + (cy(q[1]) - cy(s[1])) * grow;
+        g.strokeStyle = "#ff8c00"; g.lineWidth = 2; g.beginPath(); g.moveTo(cx(s[0], s[2]), cy(s[1])); g.lineTo(ex, ey); g.stroke();
+      }
+    }
+    g.globalAlpha = 1;
+    g.strokeStyle = "#ff8c00"; g.lineWidth = 3.5; g.strokeRect(X(s[0], s[2]) + 1.5, Y(s[1]) + 1.5, CELL - 3, CELL - 3);
+    const ph = (performance.now() % 1100) / 1100, e = ph * CELL * .45;           // pulsing ring
+    g.strokeStyle = `rgba(255,140,0,${0.85 * (1 - ph)})`; g.lineWidth = 2;
+    g.strokeRect(X(s[0], s[2]) - e, Y(s[1]) - e, CELL + 2 * e, CELL + 2 * e);
+  }
+  if (S.pathShown > 0) {
+    const k = S.pathShown, w = Math.max(3, CELL * .22), tt = ease(Math.min(1, age() / 320));
+    drawBranches(g, [run.path.slice(0, Math.max(1, k - 1))], "#d62728", w);
+    let tip = run.path[k - 1], tx = cx(tip[0], tip[2]), ty = cy(tip[1]);
+    if (k >= 2) {                                                                    // the newest segment draws itself
+      const p = run.path[k - 2], q = run.path[k - 1];
+      if (p[2] === q[2]) {
+        tx = cx(p[0], p[2]) + (cx(q[0], q[2]) - cx(p[0], p[2])) * tt; ty = cy(p[1]) + (cy(q[1]) - cy(p[1])) * tt;
+        g.strokeStyle = "#d62728"; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(cx(p[0], p[2]), cy(p[1])); g.lineTo(tx, ty); g.stroke();
+      } else { g.globalAlpha = tt; via(g, p[0], p[1], p[2], "#d62728"); via(g, q[0], q[1], q[2], "#d62728"); g.globalAlpha = 1; tx = cx(q[0], q[2]); }
+    }
+    g.fillStyle = "rgba(214,39,40,.25)"; g.beginPath(); g.arc(tx, ty, CELL * (.45 + .1 * Math.sin(performance.now() / 150)), 0, 2 * Math.PI); g.fill();
+  }
+  const t = b.target; g.strokeStyle = "#d62728"; g.lineWidth = 3; g.beginPath(); g.arc(cx(t[0], 1), cy(t[1]), CELL * .42, 0, 2 * Math.PI); g.stroke();
+  const done = step >= S.n + run.path.length;
+  return `finished <b>${S.shown}</b> / ${S.n} points` + (done ? ` · branch cost <b>${labelOf(run, run.path[0])}</b>` : "");
+}
+function drawRouting(g, routes, shared, conflicts, focus, price) {
+  base(g);
+  if (price && price.length) {                                   // history cost: red tint
+    const maxH = Math.max(...price.map(p => p[3]));
+    for (const [x, y, l, h] of price) cell(g, x, y, l, `rgba(214, 39, 40, ${0.12 + 0.4 * h / maxH})`);
+  }
+  gridLines(g);
+  for (const nm in routes) {
+    g.globalAlpha = focus && nm !== focus ? 0.28 : focus ? ease(Math.min(1, age() / 380)) : 1;
+    drawBranches(g, routes[nm], colourOf(nm), Math.max(3, CELL * (nm === focus ? .3 : .24)));
+  }
+  g.globalAlpha = 1;
+  pins(g, false);
+  g.lineWidth = 3; g.strokeStyle = "#d62728";
+  for (const p of shared || []) { const a = CELL * .3; g.beginPath(); g.moveTo(cx(p[0], p[2]) - a, cy(p[1]) - a); g.lineTo(cx(p[0], p[2]) + a, cy(p[1]) + a); g.moveTo(cx(p[0], p[2]) + a, cy(p[1]) - a); g.lineTo(cx(p[0], p[2]) - a, cy(p[1]) + a); g.stroke(); }
+  g.strokeStyle = "#ff8c00"; g.lineWidth = 2.5;
+  for (const [x, y, c] of conflicts || []) for (const l of [c, c + 1]) { g.beginPath(); g.arc(cx(x, l), cy(y), CELL * .48, 0, 2 * Math.PI); g.stroke(); }
+}
+
+function render() {
+  if (!P || (mode !== "edit" && !R)) return;
+  const key = `${mode}|${view}|${step}`;
+  if (key !== lastKey) { animT0 = performance.now(); lastKey = key; celebrate(); }
+  const gs = ["cv1", "cv2", "cv3"].map(id => el(id).getContext("2d"));
+  const d = DESC[mode === "edit" ? (el("method").value || "edit") : mode];
+  el("descTitle").textContent = mode === "edit" ? "How it works: " + d[0] : d[0]; el("desc").innerHTML = d[1];
+  if (mode === "edit") {
+    base(gs[0]); gridLines(gs[0]); pins(gs[0], true);
+    el("head1").innerHTML = `<b>Problem</b> · ${P.W} × ${P.H} grid · via cost ${P.via_cost} · ${P.nets.length} net(s)`;
+    legend("edit");
+  } else if (branchMode()) {
+    if (view < R.branches.length) {
+      const b = R.branches[view];
+      rowsOf().forEach((k, i) => el("head" + (i + 1)).innerHTML = `<b>${NAME[k]}</b> · ` + drawRun(gs[i], b, b[k]));
+      legend("branch");
+    } else { drawRouting(gs[0], R.routes, [], []); el("head1").innerHTML = `<b>Final routing</b> · total cost ${R.cost}`; legend("final"); }
+    storyBranch();
+    el("stepText").textContent = view < R.branches.length ? `step ${step} / ${maxStep}` : "";
+  } else if (mode === "pathfinder") {
+    const r = R.rounds[step];
+    drawRouting(gs[0], r.routes, r.shared, r.conflicts || [], r.net, r.price);
+    el("head1").innerHTML = `<b>PathFinder</b> · round ${r.round}` + (r.net ? ` · re-routing net <b style="color:${colourOf(r.net)}">${r.net}</b> (others faded)` : " · end of round");
+    storyPF(); legend("pf"); el("stepText").textContent = `step ${step + 1} / ${maxStep + 1}`;
+  } else {
+    ["lee", "astar", "pathfinder"].forEach((k, i) => {
+      const r = R.methods[k];
+      if (r.ok) { drawRouting(gs[i], r.routes, [], []); el("head" + (i + 1)).innerHTML = `<b>${NAME[k]}</b> · cost <b>${r.cost}</b> · ${r.note} · ${r.seconds} s`; }
+      else { base(gs[i]); gridLines(gs[i]); pins(gs[i], false); el("head" + (i + 1)).innerHTML = `<b>${NAME[k]}</b> · ${r.note}`; }
+    });
+    legend("final");
+  }
+  el("slider").value = step;
+  drawChart();
+}
+
+// ================================================================= animation, confetti, toast
+let animT0 = 0, lastKey = "", particles = [];
+const age = () => performance.now() - animT0;
+const ease = t => 1 - Math.pow(1 - t, 3);
+function frame() {
+  if (P && R && mode !== "edit") {
+    const gs = ["cv1", "cv2", "cv3"].map(id => el(id).getContext("2d"));
+    if (branchMode() && view < R.branches.length) {
+      const b = R.branches[view], busy = age() < 420 || rowsOf().some(k => { const S = runState(b[k]); return S.current || (S.pathShown > 0 && S.pathShown < b[k].path.length); });
+      if (busy) rowsOf().forEach((k, i) => drawRun(gs[i], b, b[k]));
+    } else if (mode === "pathfinder" && age() < 450) {
+      const r = R.rounds[step]; drawRouting(gs[0], r.routes, r.shared, r.conflicts || [], r.net, r.price);
+    }
+  }
+  drawFx();
+  requestAnimationFrame(frame);
+}
+function confetti(n) {
+  const r = el("cv1").getBoundingClientRect();
+  for (let i = 0; i < n; i++) particles.push({
+    x: r.left + r.width * (0.2 + 0.6 * Math.random()), y: Math.max(40, r.top), vx: (Math.random() - .5) * 9, vy: -Math.random() * 9 - 3,
+    s: 5 + Math.random() * 6, c: COLOURS[i % COLOURS.length], a: Math.random() * 6, life: 1 });
+}
+function drawFx() {
+  const cv = el("fx"), g = cv.getContext("2d");
+  if (cv.width !== innerWidth || cv.height !== innerHeight) { cv.width = innerWidth; cv.height = innerHeight; }
+  g.clearRect(0, 0, cv.width, cv.height);
+  particles = particles.filter(p => p.life > 0 && p.y < innerHeight + 20);
+  for (const p of particles) {
+    p.x += p.vx; p.y += p.vy; p.vy += .28; p.vx *= .99; p.a += .15; p.life -= .006;
+    g.save(); g.globalAlpha = Math.min(1, p.life * 2); g.translate(p.x, p.y); g.rotate(p.a); g.fillStyle = p.c;
+    g.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); g.restore();
+  }
+}
+let toastTimer = null;
+function toast(text, colour) {
+  const t = el("toast"); t.textContent = text; t.style.background = colour || "#1b7f3b"; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+function celebrate() {
+  if (!R || mode === "edit") return;
+  if (branchMode()) {
+    if (view >= R.branches.length) { confetti(160); toast(`✓ All ${P.nets.length} nets routed · total cost ${R.cost}`); }
+    else if (maxStep > 0 && step === maxStep) {
+      const b = R.branches[view], run = b[mode === "astar" ? "astar" : "lee"];
+      confetti(40); toast(`✓ Net ${b.net}, branch ${b.i} connected · cost ${labelOf(run, run.path[0])}`);
+    }
+  } else if (mode === "pathfinder" && step === maxStep && R.ok) { confetti(160); toast(`✓ Legal routing after ${R.n_rounds} rounds · cost ${R.cost}`); }
+  else if (mode === "compare") {
+    const ok = Object.entries(R.methods).filter(([, r]) => r.ok).sort((a, b) => a[1].cost - b[1].cost);
+    if (ok.length) toast(`★ Cheapest: ${NAME[ok[0][0]]} · cost ${ok[0][1].cost}`, "#2f6fd6");
+  }
+}
+
+// ================================================================= live chart
+const CLR = { lee: "#2f6fd6", astar: "#f58231" };
+function drawChart() {
+  const card = el("chartCard");
+  if (mode === "edit" || !R) { card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  const cv = el("chart"), dpr = devicePixelRatio || 1, w = cv.parentElement.clientWidth - 24, h = 180;
+  cv.width = w * dpr; cv.height = h * dpr; cv.style.height = h + "px";
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  g.font = "11px Segoe UI, Arial"; g.textBaseline = "middle";
+  if (branchMode()) chartBranches(g, w, h); else if (mode === "pathfinder") chartPF(g, w, h); else chartCompare(g, w, h);
+}
+function chartBranches(g, w, h) {
+  const keys = rowsOf(), B = R.branches;
+  el("chartTitle").innerHTML = "Points labelled · " + keys.map(k => `<span style="color:${CLR[k]}">${NAME[k]}</span>`).join(" vs ");
+  // live bars for the current branch
+  let y = 10;
+  if (view < B.length) {
+    const b = B[view], top = Math.max(...keys.map(k => b[k].steps.length), 1);
+    for (const k of keys) {
+      const n = b[k].steps.length, v = Math.min(step, n), bw = (w - 92) * v / top;
+      g.fillStyle = "#e9edf1"; g.fillRect(52, y, w - 92, 14);
+      g.fillStyle = CLR[k]; g.fillRect(52, y, bw, 14);
+      g.fillStyle = "#333"; g.textAlign = "left"; g.fillText(k === "lee" ? "Lee" : "A*", 0, y + 7);
+      g.textAlign = "right"; g.fillText(`${v}/${n}`, w, y + 7);
+      y += 20;
+    }
+    g.textAlign = "left"; g.fillStyle = "#59636e"; g.fillText(`this branch (${view + 1} of ${B.length})`, 52, y + 3); y += 16;
+  }
+  // every branch, total points labelled
+  const top = Math.max(...B.flatMap(b => keys.map(k => b[k].steps.length)), 1), y0 = h - 14, hh = y0 - y - 6;
+  const gw = (w - 30) / B.length, bw = Math.max(2, (gw - 3) / keys.length);
+  g.strokeStyle = "#c4cad1"; g.beginPath(); g.moveTo(28, y0 + .5); g.lineTo(w, y0 + .5); g.stroke();
+  g.fillStyle = "#59636e"; g.textAlign = "right"; g.fillText(top, 26, y0 - hh); g.fillText(0, 26, y0);
+  B.forEach((b, i) => {
+    keys.forEach((k, j) => {
+      const n = b[k].steps.length, live = i === view ? Math.min(step, n) : (i < view || view >= B.length ? n : 0);
+      g.globalAlpha = i === view ? 1 : .55; g.fillStyle = CLR[k];
+      const bh = hh * live / top; g.fillRect(30 + i * gw + j * bw, y0 - bh, bw - 1, bh);
+    });
+    g.globalAlpha = 1;
+    if (B.length <= 20 || i % 2 === 0) { g.fillStyle = i === view ? "#1f2328" : "#8c959f"; g.textAlign = "center"; g.fillText(i + 1, 30 + i * gw + gw / 2 - 1, y0 + 8); }
+  });
+}
+function chartPF(g, w, h) {
+  el("chartTitle").innerHTML = `<span style="color:#d62728">Shared points</span> after each net, by round`;
+  const S = R.rounds, top = Math.max(1, ...S.map(s => s.shared.length)), x0 = 26, y0 = h - 16, hh = y0 - 10;
+  const X_ = i => x0 + (w - x0 - 4) * (S.length === 1 ? 0 : i / (S.length - 1)), Y_ = v => y0 - hh * v / top;
+  g.fillStyle = "#59636e"; g.textAlign = "right"; g.fillText(top, x0 - 4, Y_(top)); g.fillText(0, x0 - 4, y0);
+  S.forEach((s, i) => { if (s.kind === "round") {
+    g.strokeStyle = "#e3e6ea"; g.beginPath(); g.moveTo(X_(i) + .5, 6); g.lineTo(X_(i) + .5, y0); g.stroke();
+    g.fillStyle = "#8c959f"; g.textAlign = "center"; g.fillText("R" + s.round, X_(i), y0 + 9);
+    if (s.conflicts && s.conflicts.length && i <= step) { g.fillStyle = "#ff8c00"; g.beginPath(); g.arc(X_(i), Y_(Math.min(top, s.conflicts.length)), 3.5, 0, 7); g.fill(); }
+  } });
+  g.strokeStyle = "#c4cad1"; g.lineWidth = 1.5; g.beginPath(); S.forEach((s, i) => i ? g.lineTo(X_(i), Y_(s.shared.length)) : g.moveTo(X_(i), Y_(s.shared.length))); g.stroke();
+  g.strokeStyle = "#d62728"; g.lineWidth = 2.5; g.beginPath(); S.slice(0, step + 1).forEach((s, i) => i ? g.lineTo(X_(i), Y_(s.shared.length)) : g.moveTo(X_(i), Y_(s.shared.length))); g.stroke();
+  g.fillStyle = "#d62728"; g.beginPath(); g.arc(X_(step), Y_(S[step].shared.length), 4.5, 0, 7); g.fill();
+  g.lineWidth = 1;
+}
+function chartCompare(g, w, h) {
+  el("chartTitle").innerHTML = "Total cost (lower is better)";
+  const m = R.methods, keys = ["lee", "astar", "pathfinder"], top = Math.max(1, ...keys.filter(k => m[k].ok).map(k => m[k].cost));
+  const colour = { lee: CLR.lee, astar: CLR.astar, pathfinder: "#3cb44b" };
+  keys.forEach((k, i) => {
+    const y = 14 + i * 52, r = m[k];
+    g.fillStyle = "#333"; g.textAlign = "left"; g.font = "bold 12px Segoe UI, Arial"; g.fillText(NAME[k], 0, y);
+    g.font = "11px Segoe UI, Arial";
+    if (!r.ok) { g.fillStyle = "#b42318"; g.fillText("no routing", 0, y + 18); return; }
+    g.fillStyle = "#e9edf1"; g.fillRect(0, y + 10, w - 40, 16);
+    g.fillStyle = colour[k]; g.fillRect(0, y + 10, (w - 40) * r.cost / top, 16);
+    g.fillStyle = "#333"; g.textAlign = "right"; g.fillText(r.cost, w, y + 18);
+    g.textAlign = "left"; g.fillStyle = "#59636e"; g.fillText(`${r.seconds} s · ${r.note}`, 0, y + 36);
+  });
+}
+
+function now(head, text, err) {
+  el("nowHead").innerHTML = head; el("nowText").innerHTML = text || "";
+  el("nowHead").classList.toggle("err", !!err); el("nowText").classList.toggle("err", !!err);
+}
+function phases(names, at, compact) {
+  const box = el("phases"); box.innerHTML = "";
+  names.forEach((n, i) => {
+    const s = document.createElement("span"); s.className = "phase" + (i + 1 === at ? " on" : i + 1 < at ? " done" : ""); s.textContent = n; box.appendChild(s);
+    if (!compact && i < names.length - 1) { const a = document.createElement("span"); a.textContent = "→"; a.className = "muted"; box.appendChild(a); }
+  });
+}
+function legend(kind) {
+  const L = {
+    edit: [["background:#9e9e9e", "", "block"], ["background:#e6194b;border-radius:50%", "", "pin (number = join order)"]],
+    branch: [["background:#1b7f3b", "", "tree (label 0)"], ["border:3px solid #d62728;border-radius:50%", "", "pin to connect"],
+      ["background:#fff;border:1.5px dashed #7aa7e8", "", "waiting: offered a label, not final yet"],
+      ["background:linear-gradient(90deg,#fff3b0,#2f62d6)", "", "finished: final label (yellow = cheap, blue = expensive)"],
+      ["background:#fff;border:3px solid #ff8c00", "", "point finished this step"], ["background:#fff;border:2px dashed #ff8c00", "", "neighbours it just offered a label"],
+      ["background:#d62728", "", "trace-back"], ["background:#9e9e9e", "", "block"], ["background:#d6d9dd", "", "taken by an earlier net"],
+      ["background:#555;border-radius:50%", "", "other pin (no entry)"]],
+    final: [["background:#9e9e9e", "", "block"], ["background:#fff;border:2px solid #111", "", "via (drawn on both layers)"], ["background:#e6194b;border-radius:50%", "", "pin"]],
+    pf: [["background:#9e9e9e", "", "block"], ["background:#fff;border:2px solid #111", "", "via (drawn on both layers)"],
+      ["border:0;color:#d62728;font-weight:700", "✕", "point shared by 2+ nets"], ["border:3px solid #ff8c00;border-radius:50%", "", "via breaking DR3"],
+      ["background:rgba(214,39,40,.4)", "", "history cost (redder = fought over longer)"]],
+  }[kind];
+  el("legend").innerHTML = L.map(([st, mark, t]) => `<span><i class="sw" style="${st}">${mark}</i>${t}</span>`).join("");
+}
+
+// ================================================================= playback
+function stop() { playing = false; clearInterval(timer); el("play").textContent = "▶ Play"; }
+function play() {
+  if (step >= maxStep && !(branchMode() && el("autoNext").checked && view < R.branches.length)) step = 0;
+  playing = true; el("play").textContent = "⏸ Pause"; clearInterval(timer);
+  const rate = mode === "pathfinder" ? Math.max(0.7, +el("speed").value / 4) : +el("speed").value;
+  timer = setInterval(tick, 1000 / rate);
+}
+function tick() {
+  if (step < maxStep) { step++; render(); return; }
+  if (branchMode() && el("autoNext").checked && view < R.branches.length) {
+    clearInterval(timer);
+    setTimeout(() => { if (!playing) return; loadView(view + 1); if (view < R.branches.length) play(); else stop(); }, 1500);
+    return;
+  }
+  stop();
+}
+
+// ================================================================= events
+el("case").onchange = e => e.target.value === "__custom" ? newGrid() : loadCase(e.target.value);
+el("newGrid").onclick = newGrid;
+el("editBtn").onclick = () => enterEdit();
+el("route").onclick = route;
+el("method").onchange = () => { if (mode !== "edit") route(); else render(); };
+el("resize").onclick = () => { readSize(); enterEdit(`Grid is now ${P.W} × ${P.H}`, `Via cost ${P.via_cost}.`); };
+el("clearAll").onclick = () => { P.blocks.clear(); P.nets = [{ name: "A", pins: [] }]; selNet = 0; drawNets(); render(); };
+el("tool").onchange = e => el("blockLayer").classList.toggle("hidden", e.target.value !== "block");
+el("play").onclick = () => playing ? stop() : play();
+el("fwd").onclick = () => { stop(); step = Math.min(maxStep, step + 1); render(); };
+el("back").onclick = () => { stop(); step = Math.max(0, step - 1); render(); };
+el("first").onclick = () => { stop(); step = 0; render(); };
+el("last").onclick = () => { stop(); step = maxStep; render(); };
+el("slider").oninput = e => { stop(); step = +e.target.value; render(); };
+el("speed").onchange = () => { if (playing) play(); };
+el("branch").onchange = e => loadView(+e.target.value);
+document.addEventListener("keydown", e => {
+  if (["INPUT", "SELECT"].includes(e.target.tagName) || mode === "edit" || mode === "compare") return;
+  if (e.key === " ") { e.preventDefault(); playing ? stop() : play(); }
+  else if (e.key === "ArrowRight") el("fwd").click(); else if (e.key === "ArrowLeft") el("back").click();
+  else if (e.key === "Home") el("first").click(); else if (e.key === "End") el("last").click();
+});
+function hit(e) {
+  const r = el("cv1").getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top;
+  for (let l = 1; l <= 3; l++) { const x = Math.floor((ox - X(0, l)) / CELL), y = P.H - 1 - Math.floor((oy - TOPPAD) / CELL); if (x >= 0 && x < P.W && y >= 0 && y < P.H) return [x, y, l]; }
+  return null;
+}
+let dragging = false, lastCell = "";
+el("cv1").addEventListener("mousedown", e => { if (mode !== "edit") return; const h = hit(e); if (!h) return; dragging = true; lastCell = h.join(); editClick(...h, true); });
+el("cv1").addEventListener("mousemove", e => { if (!dragging || el("tool").value === "pin") return; const h = hit(e); if (!h || h.join() === lastCell) return; lastCell = h.join(); editClick(...h, false); });
+window.addEventListener("mouseup", () => dragging = false);
+window.addEventListener("resize", () => { if (P) { layout(); render(); } });
+
+loadCases();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

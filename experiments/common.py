@@ -140,7 +140,13 @@ def legal(path, nets, routes):
     """Check the routes with the course grader.  Returns '' if legal, else the reason."""
     import grade
     W, H, V, B, N = grade.o5_parse(path)
-    _, msg = grade.o5_check(W, H, V, B, N, routes_text(nets, routes))
+    return legal_problem(W, H, V, B, N, routes)
+
+
+def legal_problem(W, H, via_cost, blocks, nets, routes):
+    """Same check for a problem given directly (not as a file)."""
+    import grade
+    _, msg = grade.o5_check(W, H, via_cost, blocks, nets, routes_text(nets, routes))
     return msg
 
 
