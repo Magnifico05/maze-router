@@ -2,6 +2,15 @@
 
 One entry per commit.
 
+## Parser and search (2026-11-24)
+Claude Opus 5.5 was used on 11/24/2026: asked to go through the handout with me and explain
+the Lee algorithm, to write the parser and the support functions, and to check that my
+implementation works.
+
+## Branches and trees (2026-11-26)
+Claude Opus 5.5 was used on 11/26/2026: asked to help finish the branch and tree logic,
+to test it on the core cases, and to check that it works in general.
+
 ## Rip-up and re-route (2026-12-04)
 Claude Opus 5.5 was used on 12/4/2026: asked to review the `route_all()` implementation
 and to help test it with hidden-style test cases.
