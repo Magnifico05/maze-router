@@ -27,3 +27,9 @@ Claude Opus 5.5 was used on 12/5/2026: asked to write an interactive step-by-ste
 or a grid I draw myself, using the real router code; and to write `prove_unroutable.py`,
 which proves that the test cases my router fails have no legal routing at all.
 I tested the viewer on every case and checked every routing with the course grader.
+
+## Slides, presentation and README (2026-12-05)
+Claude Opus 5.5 was used on 12/5/2026: asked to write the scripts that build the full deck
+and the presentation (`slides/make_figures.py`, `slides/build_slides.py`) and their figures,
+to lay the slides out following the handout's outline, to cite my references correctly, to rewrite the README with how to run everything and what every file does, and to export `slides.pdf` and `presentation.pdf`.
+I chose which slides go in the presentation, edited it myself, and reviewed every slide.
