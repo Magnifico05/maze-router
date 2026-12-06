@@ -85,9 +85,16 @@ The routing is done by the real router code; the page only shows it.
 | tree | 20 | 20 | exact | 0 | 0.08 s |
 | multi | 130 | 130 | 149.5 | 6 | 0.17 s |
 | bus | 232 | 232 | 266.8 | 1 | 0.13 s |
+| wall (hidden) | 188 | 188 | 216.2 | 18 | 0.26 s |
+| dense (hidden) | 517 | 517 | 594.55 | 19 | 1.31 s |
+| channel (hidden) | 290 | 290 | 333.5 | 12 | 0.59 s |
 
-Measured with `test_all.py` on an AMD Ryzen 7 7435HS laptop (16 GB RAM, Windows 11, Python 3.13).
-The routes, pictures and grader report are in `results/`.
+With the hidden tests released on December 6, the course grader passes all 10 checks (50 / 50), and every
+full case lands exactly on the reference cost.
+
+Measured on an AMD Ryzen 7 7435HS laptop (16 GB RAM, Windows 11, Python 3.13): the public cases with
+`test_all.py`, the hidden ones with `run.py route`. The routes, pictures and grader report are in `results/`,
+and the hidden cases in `results/hidden/`.
 
 ## Files
 
@@ -99,7 +106,7 @@ The routes, pictures and grader report are in `results/`.
 | `README.md` | This file. |
 | `AI_USE.md` | Log of AI use, one entry per commit. |
 | `slides.pdf` | The full deck (30 slides): the problem, the solution, the alternatives and the results. |
-| `presentation.pdf` | The shorter deck for the 10-minute talk. |
+| `presentation.pdf` | The shorter deck for the in-class talk (5 minutes plus a live demo). |
 
 ### `results/` (written by `test_all.py`)
 | File | What it is |
@@ -108,6 +115,7 @@ The routes, pictures and grader report are in `results/`.
 | `X.svg` | The picture of that output, from `run.py draw`. |
 | `summary.txt` | Cost, run time, rip-ups and the final net order for every public case. |
 | `grade.txt` | The course grader's PASS/FAIL report. |
+| `hidden/` | Route output (`.out`), picture (`.svg`) and `summary.txt` (cost, reference, time, rip-ups) for the three hidden cases. |
 
 ### `experiments/` (alternatives study; see `experiments/README.md` for how to run each one)
 | File | What it is or does |

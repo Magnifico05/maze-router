@@ -42,3 +42,8 @@ Claude Opus 5.5 was used on 12/5/2026: asked to write the scripts that build the
 and the presentation (`slides/make_figures.py`, `slides/build_slides.py`) and their figures,
 to lay the slides out following the handout's outline, to cite my references correctly, to rewrite the README with how to run everything and what every file does, and to export `slides.pdf` and `presentation.pdf`.
 I chose which slides go in the presentation, edited it myself, and reviewed every slide.
+
+## Hidden tests and final talk (2026-12-06)
+Claude Opus 5.5 was used on 12/6/2026: asked to run the hidden tests released today with my
+router and save the outputs and pictures, to add the hidden results to the slides and the README,
+and to shorten the presentation to 5 minutes for the new time limit.

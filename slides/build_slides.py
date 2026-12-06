@@ -572,8 +572,19 @@ def s_report4(d, notes=None):
          9.2, 4.6, 3.6, 2.2, size=14, bullets=True)
 
 
+def hidden_rows():
+    """(name, nets, grid, via cost, WL, vias, cost, reference, time, rip-ups) from results/hidden/summary.txt."""
+    out = []
+    for line in read("results/hidden/summary.txt").splitlines():
+        p = line.split()
+        ref = line.split("'ref_cost': ")[1].split("}")[0]
+        out.append((p[0], p[4], p[2], p[7], p[9], p[11], p[13], ref, line.split("time ")[1].split()[0],
+                    line.split("rip-ups: ")[1].split()[0]))
+    return out
+
+
 def s_results(d, notes=None):
-    s = d.slide("All five public cases pass; the grader scores 50 / 50", notes=notes)
+    s = d.slide("All eight cases pass, the hidden ones too; the grader scores 50 / 50", notes=notes)
     rows = [["case", "what it checks", "our cost", "reference", "bound", "rip-ups", "time"]]
     times = {}
     for line in read("results/summary.txt").splitlines():
@@ -584,15 +595,20 @@ def s_results(d, notes=None):
             "multi": "full: 6 nets, rip-up", "bus": "full: 9 nets, DR3"}
     for n in ("open", "block", "tree", "multi", "bus"):
         rows.append([n + ".txt", what[n], times[n][0], ref[n][0], ref[n][1], times[n][2], times[n][1] + " s"])
-    table(s, rows, 0.6, 1.4, 8.3, col_w=[1.2, 2.3, 1.0, 1.1, 0.9, 0.9, 0.9], size=14, row_h=0.45)
-    text(s, "Core cases must match the expected points exactly; full cases must be legal and within 1.15 × the reference.",
-         0.6, 4.25, 8.3, 0.7, size=13, colour=MUTED, italic=True)
-    text(s, "Run times on " + MACHINE + ", with test_all.py.", 0.6, 4.85, 8.3, 0.6, size=13, colour=MUTED, italic=True)
-    box(s, 9.2, 1.4, 3.55, 2.6, fill=NAVY)
-    text(s, "50 / 50", 9.4, 1.6, 3.2, 0.9, size=44, bold=True, colour=COPPER, font=HEAD)
-    text(s, "grade.py maze: core 10, full 30, draw 10", 9.4, 2.6, 3.2, 1.0, size=14, colour=WHITE)
-    card(s, 9.2, 4.25, 3.55, 2.5, "Reference cost, exactly",
-         "multi 130 = 130 and bus 232 = 232: none of the 15 % slack is used.", size=14)
+    for n, nets, grid, v, wl, vias, cost, r, t, rip in hidden_rows():
+        rows.append([n + ".txt", f"hidden: {nets} nets, {grid.replace('x', ' × ')}", cost, r,
+                     f"{1.15 * int(r):.2f}".rstrip("0").rstrip("."), rip, t + " s"])
+    table(s, rows, 0.6, 1.35, 8.3, col_w=[1.2, 2.3, 1.0, 1.1, 0.9, 0.9, 0.9], size=13, row_h=0.42,
+          highlight=lambda r, row: row[1].startswith("hidden"))
+    text(s, "Core cases must match the expected points exactly; full cases must be legal and within 1.15 × the reference. "
+            "Hidden cases: the tests released on December 6, run with grade.py.",
+         0.6, 5.3, 8.3, 0.8, size=12, colour=MUTED, italic=True)
+    text(s, "Run times on " + MACHINE + ".", 0.6, 6.15, 8.3, 0.5, size=12, colour=MUTED, italic=True)
+    box(s, 9.2, 1.35, 3.55, 2.6, fill=NAVY)
+    text(s, "50 / 50", 9.4, 1.55, 3.2, 0.9, size=44, bold=True, colour=COPPER, font=HEAD)
+    text(s, "grade.py maze with the hidden tests: 10 / 10 checks pass", 9.4, 2.55, 3.2, 1.2, size=14, colour=WHITE)
+    card(s, 9.2, 4.2, 3.55, 2.55, "Reference cost, exactly",
+         "All five full cases (multi, bus, wall, dense, channel) land on the reference cost: none of the 15 % slack is used.", size=14)
 
 
 def s_unroutable(d, notes=None):
@@ -966,37 +982,66 @@ def p_end(d):
     text(s, [AUTHOR, REPO], 7.2, 5.6, 5.3, 0.9, size=16, colour="AFC3D9", align=PP_ALIGN.RIGHT)
 
 
+def p_hidden(d, notes=None):
+    s = d.slide("Hidden cases: all three routed at exactly the reference cost", notes=notes)
+    picture(s, "hidden_dense.png", 0.4, 1.2, 12.5, 3.5)
+    rows = [["hidden case", "nets", "our cost", "reference", "bound", "rip-ups", "time"]]
+    for n, nets, grid, v, wl, vias, cost, r, t, rip in hidden_rows():
+        rows.append([f"{n}.txt  ({grid.replace('x', ' × ')})", nets, cost, r, f"{1.15 * int(r):.2f}".rstrip("0").rstrip("."), rip, t + " s"])
+    table(s, rows, 0.6, 4.85, 7.9, col_w=[2.3, 0.8, 1.0, 1.1, 1.0, 0.9, 0.8], size=13, row_h=0.4)
+    box(s, 8.8, 4.85, 3.95, 1.95, fill=NAVY)
+    text(s, "Live demo", 9.0, 4.92, 3.6, 0.4, size=15, bold=True, colour=COPPER, font=HEAD)
+    text(s, ["git checkout final_submission", "git log -1", "run.py route dense.txt", "run.py draw  -> dense.svg"], 9.0, 5.3, 3.65, 1.5,
+         size=12, colour=WHITE, font=MONO)
+
+
+def p_reports(d, notes=None):
+    s = d.slide("The four bus.txt reports on one page", notes=notes)
+
+    def badge(n, x, y):
+        box(s, x, y, 0.45, 0.45, fill=COPPER, shape=MSO_SHAPE.OVAL)
+        text(s, str(n), x, y, 0.45, 0.45, size=14, bold=True, colour=WHITE, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, font=HEAD)
+
+    badge(1, 0.5, 1.2)
+    text(s, "Cost 232 = WL 150 + 2 × 41 vias; N7 first, 1 rip-up", 1.05, 1.2, 5.4, 0.45, size=14, bold=True, colour=NAVY, anchor=MSO_ANCHOR.MIDDLE)
+    picture(s, "bus.png", 0.5, 1.7, 6.0, 2.35)
+    badge(2, 6.85, 1.2)
+    text(s, "Via cost: every via is a needed turn", 7.4, 1.2, 5.4, 0.45, size=14, bold=True, colour=NAVY, anchor=MSO_ANCHOR.MIDDLE)
+    table(s, [["VIA_COST", "WL", "vias", "cost"], ["1", "133", "35", "168"], ["2", "150", "41", "232"], ["5", "150", "41", "355"]],
+          6.85, 1.75, 5.9, col_w=[1.6, 1.4, 1.4, 1.5], size=13, row_h=0.4, highlight=lambda r, row: row[0] == "2")
+    text(s, "2 and 5 give the same routes: a higher via cost only raises the bill", 6.85, 3.45, 5.9, 0.5, size=12, colour=MUTED, italic=True)
+    badge(3, 0.5, 4.25)
+    text(s, "DR3 forces N9 around N1's via: +6 for N9, +41 in total", 1.05, 4.25, 5.4, 0.45, size=14, bold=True, colour=NAVY, anchor=MSO_ANCHOR.MIDDLE)
+    text(s, "DR3 off: rejected", 0.5, 4.8, 1.0, 0.95, size=11, bold=True, colour=RED, anchor=MSO_ANCHOR.MIDDLE)
+    picture(s, "bus_dr3_off_crop.png", 1.5, 4.8, 5.0, 0.95)
+    text(s, "DR3 on: run.py", 0.5, 5.8, 1.0, 0.95, size=11, bold=True, colour=GREEN, anchor=MSO_ANCHOR.MIDDLE)
+    picture(s, "bus_dr3_on_crop.png", 1.5, 5.8, 5.0, 0.95)
+    badge(4, 6.85, 4.25)
+    text(s, "Points labelled per branch: A* needs 23 % of Lee's", 7.4, 4.25, 5.4, 0.45, size=14, bold=True, colour=NAVY, anchor=MSO_ANCHOR.MIDDLE)
+    stat(s, 6.85, 4.85, 2.9, "6,923", "Lee (run.py), 16 branches", colour=LEE)
+    stat(s, 9.85, 4.85, 2.9, "1,569", "A*, same cost on every branch", colour=ASTAR)
+
+
 def presentation():
     d = Deck(f"{AUTHOR}  ·  maze router")
     d.sections = ["Problem", "Approach", "Results", "Alternatives"]
     s_title(d, "Lee search, design rules and rip-up and re-route",
-            notes="(0:00) I built a maze router for a three-layer grid. In 10 minutes: the problem, my approach, the results and the four reports, and two alternatives.")
+            notes="(0:00) I built a maze router for a three-layer grid: the problem, my approach, the results and reports, and two alternatives.")
     d.section = "Problem"
-    p_problem(d, notes="(0:20) After placement, every connection on a chip must become real metal: a net that can't be routed means the chip can't be made, "
-                       "and longer wires and extra vias cost delay, power and yield. Each net connects pins on M1. M1 and M3 run east-west, M2 north-south, so every turn needs a via. "
-                       "Three rules: one net per point, no wrong-way steps, and vias of different nets at least 2 apart. Cost is wirelength plus via cost times vias.")
+    p_problem(d, notes="(0:15) Every connection on a chip must become real metal. Pins are on M1; M1 and M3 run east-west, M2 north-south, so every turn needs a via. "
+                       "Three rules: one net per point, no wrong-way steps, vias of different nets at least 2 apart. Cost is wirelength plus via cost times vias.")
     d.section = "Approach"
-    p_lee(d, notes="(1:00) One branch is Lee's algorithm, which with weighted moves is Dijkstra on (x, y, layer): a heap always finishes the cheapest point. "
-                   "Wire steps cost 1, vias cost VIA_COST. Then the trace-back walks down the labels in the order N, E, S, W, Up, Down, so the branch is unique.")
-    p_rules(d, notes="(1:45) The rules live in the move generator: DR1 through the blocked set, DR2 because a layer only offers moves in its direction, "
-                     "and DR3 through bad_vias, the 3 by 3 square around every via already routed. So a route is legal by construction.")
-    p_nets(d, notes="(2:30) Multi-pin nets grow as a tree, branch by branch. Pins that have not joined yet are blocked. "
-                    "If a net fails, I rip everything up and move that net to the front; if an order repeats, I shuffle with a fixed seed. Limit 100 seconds.")
+    p_lee(d, notes="(0:50) One branch is Lee's algorithm; with via costs it is Dijkstra on (x, y, layer). "
+                   "The wave gives every point its cheapest cost; the trace-back follows the labels in the order N, E, S, W, Up, Down.")
+    p_rules(d, notes="(1:35) The rules live in the move generator, so every route is legal by construction.")
+    p_nets(d, notes="(2:05) Multi-pin nets grow as a tree. If a net fails, I rip everything up and move it to the front; if an order repeats, I shuffle with a fixed seed.")
     d.section = "Results"
-    p_demo_run(d, notes="(3:15) Demo on bus.txt, live if there is time: python run.py route bus.txt. File order fails on N7; after one rip-up, N7 first, everything routes. "
-                        "Cost 232 equals the reference; the bound is 266.8. 0.13 seconds.")
-    s_results(d, notes="(3:55) All five public cases pass and the grader gives 50 out of 50. The core cases match the expected points exactly, "
-                       "and both full cases land exactly on the reference cost.")
-    s_report1(d, notes="(4:30) Report 1, the draw picture of bus: one panel per layer, vias on both layers they join, pins as circles.")
-    s_report2(d, notes="(5:05) Report 2, via cost: at 2 and 5 the routes are the same, because every via is needed to turn. At via cost 1 a different order gives fewer vias and less wire.")
-    s_report3(d, notes="(5:45) Report 3, DR3: with DR3 off, N9 would drop next to N1's via and the grader rejects it. With DR3 on it goes around through M3, +6 for N9, +41 over all nets.")
-    s_unroutable(d, notes="(7:00) I generated 45 harder inputs like the hidden ones. run.py fails 12, and a separate checker proves each of those 12 has no legal routing at all: "
-                          "pins boxed in a row must leave through vias that would be closer than DR3 allows.")
+    s_results(d, notes="(2:40) All eight cases pass, including the three hidden ones, and every full case lands exactly on the reference cost. 50 out of 50.")
+    p_hidden(d, notes="(3:10) Dense, the biggest hidden case: 13 nets, via cost 3, 517 equals the reference, bound 594.55, 1.3 seconds. "
+                      "[Live demo, 1 minute: git checkout final_submission, git log -1, python run.py route on dense.]")
     d.section = "Alternatives"
-    p_alternatives(d, notes="(7:45) Two alternatives on the same inputs. A* gives the same cost with 77 percent fewer labels on bus. "
-                            "PathFinder lets nets negotiate for points and reaches 198 on bus, 15 percent cheaper.")
-    s_why_wins(d, notes="(8:30) Who wins: Lee is simple and exact, and matches the handout. A* is the fastest. PathFinder is the cheapest on crowded inputs but the slowest on big grids. "
-                        "None of them routes the 12 unroutable inputs. Thank you, questions?")
+    p_alternatives(d, notes="(3:50) A* gives the same cost with 77 percent fewer labels. PathFinder lets nets negotiate and reaches 198 on bus, 15 percent cheaper.")
+    s_why_wins(d, notes="(4:25) Lee is simple and exact; A* is the fastest; PathFinder is the cheapest on crowded inputs but the slowest on big grids. Thank you.")
     p_end(d)
     d.save("presentation.pptx")
 
